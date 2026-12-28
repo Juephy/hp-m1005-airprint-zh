@@ -1,0 +1,1971 @@
+diff --git a/web/src/App.svelte b/web/src/App.svelte
+index 831e3d3..c50c6e7 100644
+--- a/web/src/App.svelte
++++ b/web/src/App.svelte
+@@ -18,7 +18,7 @@
+   import { loadFiles } from './lib/files.svelte';
+   import { loadWork } from './lib/process.svelte';
+   import { ui, toast } from './lib/ui.svelte';
+-  import { i18n, t } from './lib/i18n.svelte';
++  import { docLang, i18n, localizeServerMessage, t } from './lib/i18n.svelte';
+ 
+   const ROUTES = ['printer', 'scanner', 'files', 'process', 'setup', 'network', 'update', 'diagnostics'] as const;
+   type Route = (typeof ROUTES)[number];
+@@ -133,7 +133,7 @@
+   }
+ 
+   onMount(() => {
+-    document.documentElement.lang = i18n.lang;
++    document.documentElement.lang = docLang();
+     const unlock = () => {
+       if (audioSupported && audioEnabled && !audioReady) void alerts.activate();
+     };
+@@ -155,7 +155,7 @@
+         after.message.startsWith('Máy in bị treo.') &&
+         before?.message !== after.message
+       )
+-        toast(after.message, 'error');
++        toast(localizeServerMessage(after.message), 'error');
+       if (!before) return;
+       if (after.reasons.includes('media-empty-error') && !before.reasons.includes('media-empty-error')) chime(3);
+       for (const job of after.jobs) {
+@@ -238,10 +238,10 @@
+ 
+     <footer class="copyright">
+       <span class="credit-line">
+-        <b class="brand-foot">AIRPRINT ESP</b> · {t('versionLabel')}: <span class="mono">{firmware || t('readingVer')}</span> · code by:
++        <b class="brand-foot">AIRPRINT ESP</b> · {t('versionLabel')}: <span class="mono">{firmware || t('readingVer')}</span> · {t('footCodeBy')}
+         <a href="https://www.facebook.com/TWFyaW9uMDAx" target="_blank" rel="noopener noreferrer">Vũ Tuyển</a>
+         ·
+-        <a class="src-link" href="https://github.com/marion001/ESP32s3_N16R8-AirPrint" target="_blank" rel="noopener noreferrer">GitHub Source</a>
++        <a class="src-link" href="https://github.com/marion001/ESP32s3_N16R8-AirPrint" target="_blank" rel="noopener noreferrer">{t('footSource')}</a>
+       </span>
+       <span class="foot-links">
+         <a href="#/setup">{t('tabSetup')}</a> · <a href="#/network">{t('footerIp')}</a> · <a href="#/update">{t('footerOta')}</a> · <a href="#/diagnostics">{t('footerLogs')}</a>
+diff --git a/web/src/components/CardEditor.svelte b/web/src/components/CardEditor.svelte
+index 034c9f5..61904de 100644
+--- a/web/src/components/CardEditor.svelte
++++ b/web/src/components/CardEditor.svelte
+@@ -16,7 +16,7 @@
+   import { startKept, whenSaved } from '../lib/scan.svelte';
+   import type { StoredFile } from '../lib/files.svelte';
+   import { pickFiles, toast } from '../lib/ui.svelte';
+-  import { t } from '../lib/i18n.svelte';
++  import { localizeServerMessage, t } from '../lib/i18n.svelte';
+ 
+   type Card = Extract<Item, { kind: 'card' }>;
+   let { id, onclose }: { id: string; onclose: () => void } = $props();
+@@ -61,10 +61,10 @@
+     try {
+       const sid = await startKept('card', 300);
+       const f = await whenSaved(sid);
+-      if (!f) throw new Error(device.scan?.error || 'Quá trình quét chưa hoàn tất');
++      if (!f) throw new Error(device.scan?.error ? localizeServerMessage(device.scan.error) : t('cardScanIncomplete'));
+       set(side, await autoRef(f));
+     } catch (e) {
+-      toast(`Quét thất bại: ${(e as Error).message}`, 'error');
++      toast(t('cardScanFailed', { err: localizeServerMessage((e as Error).message) }), 'error');
+     } finally {
+       scanning = '';
+     }
+diff --git a/web/src/components/CropEditor.svelte b/web/src/components/CropEditor.svelte
+index a4a24f9..674c659 100644
+--- a/web/src/components/CropEditor.svelte
++++ b/web/src/components/CropEditor.svelte
+@@ -189,7 +189,7 @@
+ <Modal title={title || t('cropTitle')} {onclose} wide>
+   <div class="wrap" bind:this={wrapEl} onpointermove={move} onpointerup={up} onpointercancel={up} role="presentation">
+     <div class="stage" bind:this={stage} style:width={`${imgW * fitScale}px`} style:height={`${imgH * fitScale}px`}>
+-      {#if url}<img src={url} alt="Page" draggable="false" />{/if}
++      {#if url}<img src={url} alt={t('ariaPage')} draggable="false" />{/if}
+       {#if busy}<div class="loading"><LoaderCircle class="spin" /></div>{/if}
+       {#if !busy}
+         <div
+diff --git a/web/src/components/ItemThumb.svelte b/web/src/components/ItemThumb.svelte
+index de68946..818fbee 100644
+--- a/web/src/components/ItemThumb.svelte
++++ b/web/src/components/ItemThumb.svelte
+@@ -3,6 +3,7 @@
+   import { layoutItem, renderRef, renderSheet, refSize, type Item } from '../lib/process.svelte';
+   import { defaultPaper } from '../lib/layout';
+   import { files } from '../lib/files.svelte';
++  import { t } from '../lib/i18n.svelte';
+ 
+   let { item, max = 280 }: { item: Item; max?: number } = $props();
+   let url = $state('');
+@@ -53,7 +54,7 @@
+   {#if url}
+     <img src={url} alt="" />
+   {:else if missing}
+-    <span class="muted small">Tệp đã bị xóa</span>
++    <span class="muted small">{t('fileDeleted')}</span>
+   {:else if busy}
+     <LoaderCircle class="spin" />
+   {/if}
+diff --git a/web/src/components/Modal.svelte b/web/src/components/Modal.svelte
+index 01a5895..9ea5978 100644
+--- a/web/src/components/Modal.svelte
++++ b/web/src/components/Modal.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import type { Snippet } from 'svelte';
+   import X from '@lucide/svelte/icons/x';
++  import { t } from '../lib/i18n.svelte';
+ 
+   let {
+     title,
+@@ -21,7 +22,7 @@
+   <div class="modal" class:wide role="dialog" aria-modal="true" aria-label={title}>
+     <header>
+       <h2 class="grow ellipsis">{title}</h2>
+-      <button class="icon-btn" aria-label="Đóng" title="Đóng" onclick={onclose}><X size={20} /></button>
++      <button class="icon-btn" aria-label={t('modalClose')} title={t('modalClose')} onclick={onclose}><X size={20} /></button>
+     </header>
+     <div class="body">
+       {@render children()}
+diff --git a/web/src/components/PrintDialog.svelte b/web/src/components/PrintDialog.svelte
+index 87071f1..2f1d788 100644
+--- a/web/src/components/PrintDialog.svelte
++++ b/web/src/components/PrintDialog.svelte
+@@ -14,6 +14,8 @@
+     defaultPaper,
+     MM,
+     PAPERS,
++    paperName,
++    paperNote,
+     parseRanges,
+     place,
+     placeInRect,
+@@ -35,7 +37,7 @@
+   import { batchPrintPlan, renderJob, sendJob, type PrintOptions } from '../lib/print';
+   import { whiteCanvas, type Source } from '../lib/source';
+   import { toast } from '../lib/ui.svelte';
+-  import { i18n, t } from '../lib/i18n.svelte';
++  import { i18n, localizeServerMessage, t } from '../lib/i18n.svelte';
+ 
+   let { file, onclose }: { file: StoredFile; onclose: () => void } = $props();
+ 
+@@ -97,7 +99,7 @@
+   // svelte-ignore state_referenced_locally
+   fileSource(file).then(
+     (s) => (src = s),
+-    (e) => (loadError = (e as Error).message),
++    (e) => (loadError = localizeServerMessage((e as Error).message)),
+   );
+ 
+   const count = $derived(src?.pages.length ?? file.pages ?? 1);
+@@ -227,7 +229,7 @@
+     try {
+       for (let b = 0; b < batches.length; b++) {
+         const batch = batches[b];
+-        const prefix = batches.length > 1 ? `Lô ${b + 1}/${batches.length} · ` : '';
++        const prefix = batches.length > 1 ? t('pdBatchPrefix', { b: b + 1, n: batches.length }) : '';
+         const o: PrintOptions = {
+           paper,
+           fit,
+@@ -249,13 +251,13 @@
+           o,
+           (done, total) => {
+             frac = done / total;
+-            detail = `${prefix}Đang dựng tờ ${Math.min(total, Math.floor(done) + 1)} / ${total}`;
++            detail = `${prefix}${t('pdRenderingSheet', { cur: Math.min(total, Math.floor(done) + 1), total })}`;
+           },
+           signal,
+         );
+         phase = 'send';
+         frac = 0;
+-        detail = `${prefix}Đang gửi sang máy in…`;
++        detail = `${prefix}${t('pdSending')}`;
+         for (let attempt = 0; ; attempt++) {
+           try {
+             lastResult = await sendJob(
+@@ -265,7 +267,7 @@
+                 frac = f;
+                 if (f >= 1) {
+                   phase = 'finish';
+-                  detail = `${prefix}Đang hoàn tất trang cuối…`;
++                  detail = `${prefix}${t('pdFinishing')}`;
+                 }
+               },
+               signal,
+@@ -275,7 +277,7 @@
+             const msg = (e as Error).message || '';
+             const busy = /busy|full/i.test(msg);
+             if (!busy || batches.length === 1 || attempt >= 30 || signal.aborted) throw e;
+-            detail = `${prefix}Đang chờ máy in nhận lô tiếp theo…`;
++            detail = `${prefix}${t('pdWaitingNext')}`;
+             await new Promise((r, rej) => {
+               const t = setTimeout(r, 2000);
+               signal.addEventListener(
+@@ -290,14 +292,14 @@
+           }
+         }
+       }
+-      if (lastResult.queued) toast(`Đã xếp hàng lệnh #${lastResult.jobId}: ${name}`, 'ok');
+-      else toast(`Đã in ${totalSheets} tờ (${name})`, 'ok');
++      if (lastResult.queued) toast(t('pdQueued', { id: lastResult.jobId, name }), 'ok');
++      else toast(t('pdPrinted', { n: totalSheets, name }), 'ok');
+       if (!closed) onclose();
+     } catch (e) {
+       if ((e as Error).name === 'AbortError') {
+-        toast('Đã hủy lệnh in');
++        toast(t('pdCanceled'));
+       } else {
+-        toast(`In thất bại: ${(e as Error).message}`, 'error', [], 9000);
++        toast(t('pdFailed', { err: localizeServerMessage((e as Error).message) }), 'error', [], 9000);
+       }
+       phase = 'setup';
+     } finally {
+@@ -328,7 +330,7 @@
+   <div class="layout">
+     <div class="left">
+       <div class="preview-meta mono">
+-        <span>{PAPERS[paper].name} · {PAPERS[paper].mm}</span>
++        <span>{paperName(paper, i18n.lang)} · {PAPERS[paper].mm}</span>
+         <span>{dpi} DPI</span>
+       </div>
+       <div class="preview" bind:this={previewEl} style:aspect-ratio={`${PAPERS[paper].w} / ${PAPERS[paper].h}`}>
+@@ -419,7 +421,7 @@
+               <div class="paper-grid">
+                 {#each standardPapers as id (id)}
+                   <button type="button" class="paper-btn" class:on={paper === id} onclick={() => (paper = id)}>
+-                    <span class="pname">{PAPERS[id].name}</span>
++                    <span class="pname">{paperName(id, i18n.lang)}</span>
+                     <span class="pmm mono">{PAPERS[id].mm}</span>
+                   </button>
+                 {/each}
+@@ -432,7 +434,7 @@
+               <div class="paper-grid">
+                 {#each envelopePapers as id (id)}
+                   <button type="button" class="paper-btn" class:on={paper === id} onclick={() => (paper = id)}>
+-                    <span class="pname">{PAPERS[id].name}</span>
++                    <span class="pname">{paperName(id, i18n.lang)}</span>
+                     <span class="pmm mono">{PAPERS[id].mm}</span>
+                   </button>
+                 {/each}
+@@ -445,15 +447,15 @@
+               <div class="paper-grid">
+                 {#each thermalPapers as id (id)}
+                   <button type="button" class="paper-btn" class:on={paper === id} onclick={() => (paper = id)}>
+-                    <span class="pname">{PAPERS[id].name}</span>
++                    <span class="pname">{paperName(id, i18n.lang)}</span>
+                     <span class="pmm mono">{PAPERS[id].mm}</span>
+                   </button>
+                 {/each}
+               </div>
+             </div>
+           {/if}
+-          {#if PAPERS[paper].note}
+-            <p class="paper-note small">{PAPERS[paper].note}</p>
++          {#if paperNote(paper, i18n.lang)}
++            <p class="paper-note small">{paperNote(paper, i18n.lang)}</p>
+           {/if}
+         </div>
+ 
+@@ -536,7 +538,7 @@
+       {#if blocker}
+         <span class="err">{blocker}</span>
+       {:else}
+-        <span class="muted">{p?.name} · {PAPERS[paper].name} · {dpi} dpi · {inkSummary(p)}</span>
++        <span class="muted">{p?.name} · {paperName(paper, i18n.lang)} · {dpi} dpi · {inkSummary(p)}</span>
+       {/if}
+     </div>
+     <button class="btn" onclick={close}>{phase === 'setup' ? t('btnClose') : t('btnHide')}</button>
+diff --git a/web/src/components/Sidebar.svelte b/web/src/components/Sidebar.svelte
+index 889761f..474c94c 100644
+--- a/web/src/components/Sidebar.svelte
++++ b/web/src/components/Sidebar.svelte
+@@ -9,7 +9,7 @@
+   import { device } from '../lib/device.svelte';
+   import { files } from '../lib/files.svelte';
+   import { work } from '../lib/process.svelte';
+-  import { i18n, t, toggleLang } from '../lib/i18n.svelte';
++  import { i18n, setLang, t, toggleLang } from '../lib/i18n.svelte';
+ 
+   let {
+     current,
+@@ -118,11 +118,21 @@
+           class="util lang-btn"
+           type="button"
+           onclick={toggleLang}
+-          title={i18n.lang === 'vi' ? 'Switch to English' : 'Chuyển sang Tiếng Việt'}
++          title={i18n.lang === 'vi' ? 'Switch to English' : i18n.lang === 'zh' ? t('langToggleViTitle') : 'Chuyển sang Tiếng Việt'}
+         >
+           <Languages size={14} />
+           <span class="mono">{i18n.lang === 'vi' ? 'VI | EN' : 'EN | VI'}</span>
+         </button>
++        <button
++          class="util lang-btn lang-zh"
++          class:on={i18n.lang === 'zh'}
++          type="button"
++          onclick={() => setLang('zh')}
++          title={t('langZhTitle')}
++          aria-pressed={i18n.lang === 'zh'}
++        >
++          <span>中文</span>
++        </button>
+       </div>
+     </div>
+ 
+@@ -272,6 +282,12 @@
+     border-color: rgba(56, 189, 248, 0.3);
+     color: #bae6fd;
+   }
++  .lang-btn.on,
++  .lang-btn.on:hover {
++    background: var(--accent-grad);
++    border-color: transparent;
++    color: #fff;
++  }
+   .audio-note {
+     color: var(--warn);
+     margin-top: 8px;
+diff --git a/web/src/components/Toasts.svelte b/web/src/components/Toasts.svelte
+index 2cc87fc..41d021d 100644
+--- a/web/src/components/Toasts.svelte
++++ b/web/src/components/Toasts.svelte
+@@ -1,22 +1,23 @@
+ <script lang="ts">
+   import X from '@lucide/svelte/icons/x';
+   import { dismiss, ui } from '../lib/ui.svelte';
++  import { t } from '../lib/i18n.svelte';
+ </script>
+ 
+ <div class="toasts" aria-live="polite">
+-  {#each ui.toasts as t (t.id)}
+-    <div class="toast {t.kind}">
+-      <span class="grow">{t.text}</span>
+-      {#each t.actions as a}
++  {#each ui.toasts as toast (toast.id)}
++    <div class="toast {toast.kind}">
++      <span class="grow">{toast.text}</span>
++      {#each toast.actions as a}
+         <button
+           class="btn ghost act"
+           onclick={() => {
+-            dismiss(t.id);
++            dismiss(toast.id);
+             a.run();
+           }}>{a.label}</button
+         >
+       {/each}
+-      <button class="icon-btn" aria-label="Dismiss" onclick={() => dismiss(t.id)}><X size={16} /></button>
++      <button class="icon-btn" aria-label={t('toastDismiss')} onclick={() => dismiss(toast.id)}><X size={16} /></button>
+     </div>
+   {/each}
+ </div>
+diff --git a/web/src/components/WifiSignal.svelte b/web/src/components/WifiSignal.svelte
+index bb81cee..34a3f36 100644
+--- a/web/src/components/WifiSignal.svelte
++++ b/web/src/components/WifiSignal.svelte
+@@ -11,7 +11,7 @@
+   const signalLabel = $derived.by(() => {
+     void i18n.lang;
+     if (connected === false) return t('wifiDisconnected');
+-    if (signal.rssi === null) return signal.label;
++    if (signal.rssi === null) return t('wifiReading');
+     if (signal.bars >= 4) return t('wifiStrong');
+     if (signal.bars === 3) return t('wifiGood');
+     if (signal.bars === 2) return t('wifiFair');
+diff --git a/web/src/lib/db.ts b/web/src/lib/db.ts
+index 18081ed..c94469e 100644
+--- a/web/src/lib/db.ts
++++ b/web/src/lib/db.ts
+@@ -2,6 +2,8 @@
+ //   files  {id, name, type, size, created, source, blob, thumb, ...}
+ //   kv     small values (the Process workspace, imported scan ids)
+ 
++import { t } from './i18n.svelte';
++
+ const DB_NAME = 'printer-web';
+ const VERSION = 1;
+ 
+@@ -33,7 +35,7 @@ function open(): Promise<IDBDatabase> {
+     };
+     r.onsuccess = () => resolve(r.result);
+     r.onerror = () => reject(r.error);
+-    r.onblocked = () => reject(new Error('the file store is open in an older tab; close it and reload'));
++    r.onblocked = () => reject(new Error(t('errFileStoreBusy')));
+   });
+   return dbp;
+ }
+diff --git a/web/src/lib/files.svelte.ts b/web/src/lib/files.svelte.ts
+index ea9ef36..a5bc500 100644
+--- a/web/src/lib/files.svelte.ts
++++ b/web/src/lib/files.svelte.ts
+@@ -5,6 +5,7 @@ import * as db from './db';
+ import type { StoredFile } from './db';
+ import { imageDpi } from './imageinfo';
+ import { canvasBlob, cachedSource, forgetSource, isPdf, openSource, renderThumb, type Source } from './source';
++import { t } from './i18n.svelte';
+ 
+ export type { StoredFile };
+ 
+@@ -31,7 +32,7 @@ export async function loadFiles() {
+     all.sort((a, b) => b.created - a.created);
+     files.list = all;
+   } catch (e) {
+-    files.error = `Cannot open the file store: ${(e as Error).message}`;
++    files.error = t('errFileStore', { err: (e as Error).message });
+   }
+   files.loaded = true;
+ }
+diff --git a/web/src/lib/i18n.svelte.ts b/web/src/lib/i18n.svelte.ts
+index 7901f1a..5e45454 100644
+--- a/web/src/lib/i18n.svelte.ts
++++ b/web/src/lib/i18n.svelte.ts
+@@ -1,12 +1,12 @@
+-// Bilingual VI / EN state for the AirPrint ESP Web UI (Svelte 5 runes).
+-export type Lang = 'vi' | 'en';
++// Trilingual VI / EN / ZH-CN state for the AirPrint ESP Web UI (Svelte 5 runes).
++export type Lang = 'vi' | 'en' | 'zh';
+ 
+ const STORAGE_KEY = 'airprint_esp_lang';
+ 
+ function detectInitialLang(): Lang {
+   try {
+     const saved = localStorage.getItem(STORAGE_KEY);
+-    if (saved === 'en' || saved === 'vi') return saved;
++    if (saved === 'en' || saved === 'vi' || saved === 'zh') return saved;
+   } catch {
+     /* ignore private mode */
+   }
+@@ -385,6 +385,57 @@ const DICT = {
+     sysLogsCrash: 'Tải crash dump (.elf)',
+     sysLogsUpdated: 'Cập nhật lúc {time}',
+     sysLogsErr: 'Không đọc được nhật ký: {err}',
++    langZhTitle: 'Chuyển sang tiếng Trung (Giản thể)',
++    langToggleViTitle: 'Chuyển sang Tiếng Việt',
++    footCodeBy: 'code by:',
++    footSource: 'GitHub Source',
++    cardScanIncomplete: 'Quá trình quét chưa hoàn tất',
++    cardScanFailed: 'Quét thất bại: {err}',
++    fileDeleted: 'Tệp đã bị xóa',
++    modalClose: 'Đóng',
++    toastDismiss: 'Dismiss',
++    pdBatchPrefix: 'Lô {b}/{n} · ',
++    pdRenderingSheet: 'Đang dựng tờ {cur} / {total}',
++    pdSending: 'Đang gửi sang máy in…',
++    pdFinishing: 'Đang hoàn tất trang cuối…',
++    pdWaitingNext: 'Đang chờ máy in nhận lô tiếp theo…',
++    pdQueued: 'Đã xếp hàng lệnh #{id}: {name}',
++    pdPrinted: 'Đã in {n} tờ ({name})',
++    pdCanceled: 'Đã hủy lệnh in',
++    pdFailed: 'In thất bại: {err}',
++    sysWifiConnecting: 'Connecting…',
++    sysOk: 'OK',
++    sysSaved: 'Saved',
++    sysNetMask: 'Subnet Mask',
++    sysNetGateway: 'Gateway',
++    sysWifiChannel: 'ch {n}',
++    fileUnsupported: 'chỉ hỗ trợ tệp PDF và ảnh',
++    filesAria: 'Kho tệp',
++    dayCheckTitle: 'Chọn cả ngày',
++    ariaSelect: 'Chọn',
++    ariaUnselect: 'Bỏ chọn',
++    dayCheckAria: '{act} tất cả mục của {label}',
++    ariaOpenFile: 'Mở {name}',
++    moreActions: 'Thêm thao tác',
++    errFileStore: 'Cannot open the file store: {err}',
++    errFileStoreBusy: 'the file store is open in an older tab; close it and reload',
++    errNothingToExport: 'nothing to export',
++    errPdfPassword: 'the PDF is password protected',
++    errPdfUnreadable: 'not a readable PDF',
++    errImageUnreadable: 'this browser cannot read that image',
++    errImageEncode: 'cannot encode the image',
++    errPrinterHttp: 'the printer answered HTTP {status}',
++    errPrintJobFailed: 'Lệnh in đã thất bại',
++    errPrinterLost: 'the connection to the printer was lost',
++    errIppShort: 'short IPP response',
++    scanSavedToast: 'Scan saved to Files',
++    scanLost: 'Lost the scan: {err}',
++    scanSrcButton: 'the button on the printer',
++    scanSrcEscl: 'a computer (AirScan)',
++    scanSrcWeb: 'the web page',
++    wifiReading: 'Chưa đọc được mức sóng Wi-Fi',
++    ariaPage: 'Page',
++    scanImgAlt: 'Scanned page',
+   },
+   en: {
+     // Nav & routes
+@@ -757,6 +808,442 @@ const DICT = {
+     sysLogsCrash: 'Download crash dump (.elf)',
+     sysLogsUpdated: 'Updated at {time}',
+     sysLogsErr: 'Failed to load logs: {err}',
++    langZhTitle: 'Switch to Simplified Chinese',
++    langToggleViTitle: 'Chuyển sang Tiếng Việt',
++    footCodeBy: 'code by:',
++    footSource: 'GitHub Source',
++    cardScanIncomplete: 'Quá trình quét chưa hoàn tất',
++    cardScanFailed: 'Quét thất bại: {err}',
++    fileDeleted: 'Tệp đã bị xóa',
++    modalClose: 'Đóng',
++    toastDismiss: 'Dismiss',
++    pdBatchPrefix: 'Lô {b}/{n} · ',
++    pdRenderingSheet: 'Đang dựng tờ {cur} / {total}',
++    pdSending: 'Đang gửi sang máy in…',
++    pdFinishing: 'Đang hoàn tất trang cuối…',
++    pdWaitingNext: 'Đang chờ máy in nhận lô tiếp theo…',
++    pdQueued: 'Đã xếp hàng lệnh #{id}: {name}',
++    pdPrinted: 'Đã in {n} tờ ({name})',
++    pdCanceled: 'Đã hủy lệnh in',
++    pdFailed: 'In thất bại: {err}',
++    sysWifiConnecting: 'Connecting…',
++    sysOk: 'OK',
++    sysSaved: 'Saved',
++    sysNetMask: 'Subnet Mask',
++    sysNetGateway: 'Gateway',
++    sysWifiChannel: 'ch {n}',
++    fileUnsupported: 'chỉ hỗ trợ tệp PDF và ảnh',
++    filesAria: 'Kho tệp',
++    dayCheckTitle: 'Chọn cả ngày',
++    ariaSelect: 'Chọn',
++    ariaUnselect: 'Bỏ chọn',
++    dayCheckAria: '{act} tất cả mục của {label}',
++    ariaOpenFile: 'Mở {name}',
++    moreActions: 'Thêm thao tác',
++    errFileStore: 'Cannot open the file store: {err}',
++    errFileStoreBusy: 'the file store is open in an older tab; close it and reload',
++    errNothingToExport: 'nothing to export',
++    errPdfPassword: 'the PDF is password protected',
++    errPdfUnreadable: 'not a readable PDF',
++    errImageUnreadable: 'this browser cannot read that image',
++    errImageEncode: 'cannot encode the image',
++    errPrinterHttp: 'the printer answered HTTP {status}',
++    errPrintJobFailed: 'Lệnh in đã thất bại',
++    errPrinterLost: 'the connection to the printer was lost',
++    errIppShort: 'short IPP response',
++    scanSavedToast: 'Scan saved to Files',
++    scanLost: 'Lost the scan: {err}',
++    scanSrcButton: 'the button on the printer',
++    scanSrcEscl: 'a computer (AirScan)',
++    scanSrcWeb: 'the web page',
++    wifiReading: 'Chưa đọc được mức sóng Wi-Fi',
++    ariaPage: 'Page',
++    scanImgAlt: 'Scanned page',
++  },
++  zh: {
++    navMain: '主导航',
++    navFuncs: '功能',
++    navQuick: '快速导航',
++    reloadTitle: '刷新页面',
++    tabPrinter: '打印机',
++    tabScanner: '扫描文档',
++    tabFiles: '文件库',
++    tabProcess: '整理',
++    tabProcessTitle: '页面整理',
++    tabSetup: 'Wi-Fi',
++    tabNetwork: 'IP',
++    tabUpdate: 'OTA',
++    tabLogs: '日志',
++    dockPrint: '打印',
++    dockScan: '扫描',
++    dockFiles: '文件',
++    dockProcess: '处理',
++    audioOn: '声音：开',
++    audioOff: '声音：关',
++    audioTipOn: '关闭提示音',
++    audioTipOff: '开启完成提示音',
++    audioNote: '提示音已保存 · 点击页面任意位置以启用浏览器声音。',
++    audioToastUnlock: '提示音已保存。请点击页面以允许浏览器播放声音。',
++    versionLabel: '版本',
++    footerIp: 'IP 地址',
++    footerOta: 'GitHub OTA',
++    footerLogs: '日志',
++    readingVer: '读取中…',
++    stConnecting: '正在连接…',
++    stUnavailable: '不可用',
++    stNotReady: '未就绪',
++    stNoUsb: '未连接 USB',
++    stNoPrinter: '未连接打印机',
++    stPrinting: '正在打印',
++    stScanning: '正在扫描',
++    stWarming: '正在启动…',
++    stReadyPrint: '可打印',
++    stReady: '就绪',
++    stOffline: '已断开连接',
++    stActive: '运行中',
++    stPageProgress: '正在打印 · 第 {n} 页',
++    stLowInk: '就绪 · {name} 墨水不足',
++    defaultStation: '无线打印服务器',
++    waitingUsb: '等待通过 USB OTG 识别打印机',
++    renameBtn: '重命名',
++    renameTip: '为打印机设置自定义名称',
++    renamePlaceholder: '例如：财务室 Canon、二楼 LBP2900',
++    renameSave: '保存名称',
++    renameDefault: '默认',
++    renameCancel: '取消',
++    renameHelp: '新名称会保存到 ESP32 存储，并在局域网扫描打印机时立即更新 AirPrint / mDNS 名称。',
++    renameErrEmpty: '请输入打印机名称或点击“默认”',
++    renameErrLen: '打印机名称最多 48 字节',
++    renameOk: '已更新打印机名称',
++    renameFail: '重命名失败：{err}',
++    activeJobTag: '当前任务 #{id}',
++    waitingData: '正在等待数据…',
++    pageNum: '第 {n} 页',
++    cancelJob: '取消任务',
++    cancelSent: '已发送取消打印任务请求',
++    cancelFail: '无法取消：{err}',
++    dropTitle: '将 PDF / 图片拖到此处，或从本机选择',
++    dropDesc: '支持每张纸打印多页（2 合 1 / 4 合 1）、奇偶页手动双面、逆序打印以及调整墨粉浓度。',
++    btnPickPrint: '选择文件并打印',
++    btnSavedFiles: '已保存的文件',
++    btnTestPage: '打印测试页',
++    btnIdentify: '闪烁 LED',
++    btnReboot: '重启 ESP',
++    btnRebootTip: '重启 ESP32-S3 主板',
++    rebootConfirm: '立即重启 ESP32-S3 主板？',
++    rebootOk: '正在重启 ESP32-S3 主板…页面将自动重新加载。',
++    rebootFail: '无法重启：{err}',
++    identifyOk: 'ESP32 主板上的指示灯正在闪蓝光',
++    failedMsg: '失败：{err}',
++    testQueued: '测试页已排队 #{id}',
++    testSent: '测试页已发送到打印机',
++    testFail: '测试页打印失败：{err}',
++    errOnlyPdfImg: '仅支持 PDF 或图片文件（JPG、PNG、WebP）',
++    errOpenFile: '无法打开 {name}：{err}',
++    errNoUsb: '未连接 USB 打印机',
++    pickToPrint: '选择要打印的文件',
++    connKicker: 'IPP / RAW TCP 9100 连接',
++    copyBtn: '复制',
++    copiedBtn: '已复制',
++    copiedIpp: '已复制 IPP 地址',
++    copiedRaw: '已复制 TCP RAW 9100 地址',
++    copyFail: '无法自动复制，请手动选中地址后复制',
++    ippHint: 'AirPrint / IPP（iOS、macOS、Windows、Android、Canon CAPT）。',
++    rawLabel: 'RAW TCP 9100（JetDirect）',
++    rawHint: 'Windows 标准 TCP/IP 端口 9100 / 收银 POS 软件（PCL5、Brother、HP、热敏打印机；不适用于 Canon CAPT）。',
++    rawCaptNote: 'Canon CAPT 使用 IPP :631（CAPT 机型会锁定 9100 端口）。',
++    statsKicker: '打印会话统计',
++    metricPages: '已完成页数',
++    metricQueue: '队列',
++    metricPapers: '纸张尺寸',
++    papersTitle: '支持的纸张尺寸',
++    papersDesc: '从手机、电脑或网页打印时，将根据页面尺寸自动匹配。',
++    monoTag: '黑白',
++    colorTag: '彩色',
++    jobsTitle: '历史与队列',
++    filterAll: '全部',
++    filterActive: '进行中',
++    filterDone: '已完成',
++    jobsEmpty: '当前列表中没有打印任务。',
++    pagesCount: '{n} 页',
++    receiving: '正在接收',
++    queuedPos: '排队 #{n}',
++    justNow: '刚刚',
++    minsAgo: '{n} 分钟前',
++    hoursAgo: '{n} 小时前',
++    daysAgo: '{n} 天前',
++    suppliesTitle: '耗材与快速提示',
++    noInkReport: '黑白 / 热敏打印机不通过 USB 上报墨粉百分比，仍可正常打印。',
++    plugUsbHint: '请将打印机 USB 线插入 ESP32-S3 主板上的 USB OTG 接口。',
++    duplexTipTitle: '手动双面打印提示',
++    duplexTipBody: '打开打印对话框 → 选择“奇数页”打印第一面，然后翻转并重新装入纸张，再选择“偶数页”+“逆序”打印。',
++    hwTitle: '主板 RGB 指示灯与实体按键',
++    hwSub: 'WS2812 指示灯接 GPIO48 · BOOT 按键（GPIO0）或外接按键（GPIO4）。',
++    ledHead: '状态指示灯颜色说明',
++    btnHead: 'BOOT / GPIO4 按键操作说明',
++    rLowInk: '墨粉即将耗尽',
++    rEmptyInk: '墨盒已空或未安装',
++    rNoPaper: '缺纸：请装入纸张，然后按打印机上的续纸键',
++    rJam: '卡纸：请检查进纸盒和后盖',
++    rCover: '打印机盖已打开',
++    rOffline: '打印机未通过 USB 连接',
++    rOther: '打印机等待恢复',
++    jsPending: '等待中',
++    jsHeld: '已暂停',
++    jsProcessing: '正在打印',
++    jsCompleted: '已完成',
++    jsCanceled: '已取消',
++    jsAborted: '失败',
++    wifiKicker: '2.4 GHZ WI-FI 信号',
++    wifiChange: '更换 Wi-Fi',
++    wifiBars: '{rssi} dBm · {bars}/4 格',
++    wifiRetry: '正在尝试重新读取…',
++    wifiMeasuring: '正在测量信号…',
++    wifiWeakWarn: '信号弱可能拖慢打印任务接收，建议将 ESP 放得更靠近路由器。',
++    wifiPausedHint: '数据为打印前测量 · 打印结束后自动更新。',
++    wifiStrong: '信号强',
++    wifiGood: '稳定',
++    wifiFair: '一般',
++    wifiWeak: '信号弱',
++    wifiDisconnected: '未连接',
++    filesTitle: '文件库',
++    filesSub: '保存在此浏览器本地 · {n} 个文件 · {size}',
++    btnSelectMany: '多选',
++    btnDone: '完成',
++    btnUpload: '上传',
++    btnUploadFile: '上传文件',
++    fScan: '扫描件',
++    fUpload: '上传',
++    fProcess: '已整理',
++    filesEmptyTitle: '暂无文件',
++    filesEmptyScan: '上传 PDF 或图片（或拖到此处），也可扫描新文档保存到这里。',
++    filesEmptyNoScan: '上传 PDF 或图片（或直接拖到此处），以便快速打印和整理。',
++    today: '今天',
++    yesterday: '昨天',
++    actToWork: '加入整理',
++    actRename: '重命名',
++    actDelete: '删除',
++    actPrint: '打印',
++    actDownload: '下载',
++    actView: '查看',
++    actOpen: '打开',
++    actPrintNow: '立即打印',
++    dropToAdd: '松开以添加到文件库',
++    selectedCount: '已选择 {n} 个文件',
++    selectedPdfHint: '导出的 PDF 将保持您选择的顺序。',
++    tapToPick: '点击文件进行选择。',
++    selectAll: '全选',
++    unselectAll: '取消选择',
++    exportPdfBtn: '导出为 PDF',
++    savedToFiles: '已将 {name} 保存到文件库',
++    exportPdfErr: '无法生成 PDF 文件：{err}',
++    confirmDelMany: '从此浏览器删除 {n} 个文件？',
++    deletedMany: '已删除 {n} 个文件',
++    confirmDelOne: '从此浏览器删除“{name}”？',
++    promptRename: '新文件名',
++    addedToWork: '已将 {n} 页添加到页面整理',
++    kindPdf: 'PDF · {n} 页',
++    kindScanDpi: '扫描件 · {dpi} dpi',
++    kindImgDpi: '图片 · {dpi} dpi',
++    kindImg: '图片',
++    procDesc: '合并多页、旋转和裁剪，拼接双面身份证/证件，并导出为 PDF。',
++    btnFromFiles: '从文件库选择',
++    btnIdCard: '拼接双面证件',
++    btnClearAll: '全部清除',
++    procEmptyTitle: '暂无页面',
++    procEmptyDesc: '从文件库添加图片或 PDF 页面，或创建双面证件拼版。',
++    cardTag: '双面证件',
++    rotLeft: '向左旋转',
++    rotRight: '向右旋转',
++    cropBtn: '裁剪',
++    editCardBtn: '编辑证件',
++    movePrev: '前移',
++    moveNext: '后移',
++    removePage: '删除页面',
++    exportPaper: '导出纸张',
++    byCrop: '按裁剪框',
++    exportQuality: '质量',
++    qLight: '普通',
++    qStd: '标准',
++    qSharp: '清晰',
++    saveToFilesNote: '保存到文件库，可直接打印或下载。',
++    confirmClearWork: '清空页面整理中的全部页面？原文件仍保留在文件库中。',
++    pickFromFiles: '从文件库选择页面',
++    scanTitle: '扫描文档',
++    scanOriginal: '原件',
++    scanIdCard: '证件 / ID',
++    scanCardHint: '请按箭头方向将证件放在玻璃板角落，设备只扫描该区域，速度更快。',
++    scanRes: '分辨率',
++    scanRes150: '快速，适合屏幕查看。',
++    scanRes300: '适合文档和复印。',
++    scanRes600: '照片质量。速度较慢，仅直接传回当前浏览器：请保持此页面打开。',
++    btnScan: '立即扫描',
++    btnCancel: '取消',
++    noScannerErr: '未检测到扫描仪：请检查打印机电源和 USB 线。',
++    printerBusyScan: '打印机正在打印，请在打印完成后再扫描。',
++    scanPlaceholder: '扫描页面将在此实时显示',
++    scanWarming: '正在预热和校准…',
++    scanPct: '正在扫描 {pct}% · {size}',
++    scanFailed: '扫描失败：{err}',
++    scanCanceled: '已取消',
++    scanDone: '完成：{w} × {h} px，{dpi} dpi，用时 {sec} 秒',
++    scanCopy: '复印',
++    scanRecent: '最近扫描',
++    scanAllFiles: '查看全部',
++    printPrefix: '打印：{name}',
++    sheetOf: '第 {cur} / {total} 张',
++    dashedHint: '虚线框表示可打印区域。',
++    pagesToSheets: '{pages} 个源页面 → {sheets} 张纸',
++    renderingHint: '浏览器正在生成页面并压缩打印数据…',
++    sendingHint: '打印机边接收边打印。您可以隐藏此窗口，在“打印机”页面查看进度。',
++    copiesLbl: '打印份数',
++    dpiLbl: '质量（DPI）',
++    dpiFast: '快速 300',
++    dpiSharp: '清晰 600',
++    pagesDuplexLbl: '打印页码与手动双面',
++    rangePlaceholder: '全部 {count} 页，例如：1-3, 5',
++    rangeErr: '请输入 1 到 {count} 之间的页码，例如“1-3, 5”',
++    rangeEmpty: '没有符合当前筛选条件的页面。',
++    subsetOdd: '奇数页',
++    subsetEven: '偶数页',
++    reverseOrder: '逆序',
++    paperCountLbl: '纸张尺寸（{n} 个选项）',
++    grpOffice: '办公纸张',
++    grpEnvelope: '信封与卡片',
++    grpThermal: '标签与热敏小票',
++    nupLbl: '每张纸打印多页（N-up）',
++    nup1: '1 页/张',
++    nup2: '2 页/张',
++    nup4: '4 页/张',
++    drawBorder: '绘制边框',
++    scaleLbl: '内容缩放',
++    fitMargin: '适应边距',
++    fitFill: '铺满',
++    orientLbl: '页面方向',
++    orientAuto: '自动',
++    orientPortrait: '纵向',
++    orientLandscape: '横向',
++    marginLbl: '页边距模式',
++    marginNormal: '标准',
++    marginNarrow: '窄边距',
++    marginWide: '宽（+8 mm 装订）',
++    toneLbl: '墨粉浓度与对比度（适合模糊扫描件）',
++    darknessLbl: '浓度',
++    contrastLbl: '对比度',
++    btnClose: '关闭',
++    btnHide: '隐藏窗口',
++    btnPrintSheets: '打印 {n} 张',
++    blkOffline: '无法连接到 ESP32 主板。',
++    blkNoUsb: '未将打印机插入 USB 接口。',
++    blkQueueFull: '队列已满，请在任务完成后重试。',
++    blkBusy: '打印机正在处理其他任务。',
++    blkScanning: '设备正在扫描文档。',
++    cardTitle: '拼接双面证件',
++    cardFront: '正面',
++    cardBack: '反面',
++    cardNoImg: '未选择图片',
++    cardHoriz: '横向证件',
++    cardVert: '纵向证件',
++    cropTitle: '裁剪与旋转页面',
++    cropAuto: '自动识别边框',
++    cropFull: '整页',
++    cropNotFound: '未在页面上找到内容边界',
++    pickerEmpty: '暂无文件：请先上传。',
++    pickerAdd: '添加 {n}',
++    sysWifiKicker: '2.4 GHZ WI-FI · 网络设置',
++    sysWifiTitle: '连接 Wi-Fi 网络',
++    sysWifiDesc: '直接在浏览器中扫描并切换到其他 2.4 GHz Wi-Fi 网络，无需重新烧录固件。',
++    sysWifiScan: '扫描 2.4 GHz Wi-Fi',
++    sysWifiScanning: '正在扫描 Wi-Fi…',
++    sysWifiPick: '从列表选择网络',
++    sysWifiPickPlaceholder: '-- 选择 Wi-Fi 网络 --',
++    sysWifiSsid: 'Wi-Fi 名称（SSID）',
++    sysWifiPass: 'Wi-Fi 密码',
++    sysWifiSave: '保存并连接 Wi-Fi',
++    sysWifiHandoverTitle: '重置 Wi-Fi（设备移交）',
++    sysWifiHandoverDesc: '清除已保存的 Wi-Fi 和 IP 设置，保留打印机配置。点击前请先按住主板 BOOT 键 5 秒。',
++    sysWifiHandoverBtn: '清除已保存的 Wi-Fi',
++    sysWifiHandoverConfirm: '清除 ESP32 上已保存的 Wi-Fi 和 IP 设置？',
++    sysWifiStatusConnected: '已连接 Wi-Fi · 当前 IP：{ip}',
++    sysWifiStatusAp: '配网热点已开启：{ap}',
++    sysNetKicker: 'NETWORK · IP 地址',
++    sysNetTitle: 'IP 地址设置',
++    sysNetDesc: '建议将当前 IP 固定为静态 IP，让 Windows / 手机始终稳定打印，避免 IP 变化。',
++    sysNetCurIp: '当前 IP',
++    sysNetMode: 'IP 分配模式',
++    sysNetDhcp: '动态 IP（由路由器 DHCP 分配）',
++    sysNetStatic: '将当前 IP 固定为静态 IP',
++    sysNetSave: '保存 IP 设置',
++    sysOtaKicker: 'GITHUB OTA · 固件更新',
++    sysOtaTitle: '通过 Wi-Fi 更新固件（OTA）',
++    sysOtaDesc: '根据主板对应的打印机分支，直接从 GitHub 检查并刷写新固件。',
++    sysOtaCurVer: '当前版本',
++    sysOtaLatestVer: 'GitHub 最新版本',
++    sysOtaProfile: '分支（Profile）',
++    sysOtaAuto: '自动后台检查并更新 GitHub OTA',
++    sysOtaCheck: '检查新版本',
++    sysOtaInstall: '立即安装新版本',
++    sysOtaUpToDate: '已是最新版本',
++    sysLogsKicker: '系统遥测 · 诊断',
++    sysLogsTitle: '系统日志',
++    sysLogsDesc: '监控 USB、AirPrint、RAW TCP 9100 日志，并直接从 ESP32-S3 主板下载诊断报告。',
++    sysLogsRefresh: '刷新',
++    sysLogsAuto: '每 3 秒自动刷新',
++    sysLogsDownload: '下载报告（.txt）',
++    sysLogsCrash: '下载崩溃转储（.elf）',
++    sysLogsUpdated: '更新于 {time}',
++    sysLogsErr: '无法读取日志：{err}',
++    langZhTitle: '切换到简体中文',
++    langToggleViTitle: '切换到越南语',
++    footCodeBy: '代码作者：',
++    footSource: 'GitHub 源码',
++    cardScanIncomplete: '扫描尚未完成',
++    cardScanFailed: '扫描失败：{err}',
++    fileDeleted: '文件已删除',
++    modalClose: '关闭',
++    toastDismiss: '关闭提示',
++    pdBatchPrefix: '批次 {b}/{n} · ',
++    pdRenderingSheet: '正在生成第 {cur} / {total} 页',
++    pdSending: '正在发送到打印机…',
++    pdFinishing: '正在完成最后一页…',
++    pdWaitingNext: '正在等待打印机接收下一批…',
++    pdQueued: '已排队任务 #{id}：{name}',
++    pdPrinted: '已打印 {n} 张（{name}）',
++    pdCanceled: '已取消打印任务',
++    pdFailed: '打印失败：{err}',
++    sysWifiConnecting: '正在连接…',
++    sysOk: '完成',
++    sysSaved: '已保存',
++    sysNetMask: '子网掩码',
++    sysNetGateway: '网关',
++    sysWifiChannel: '信道 {n}',
++    fileUnsupported: '仅支持 PDF 和图片文件',
++    filesAria: '文件库',
++    dayCheckTitle: '选择当天全部',
++    ariaSelect: '选择',
++    ariaUnselect: '取消选择',
++    dayCheckAria: '{act}当天全部项目（{label}）',
++    ariaOpenFile: '打开 {name}',
++    moreActions: '更多操作',
++    errFileStore: '无法打开文件存储：{err}',
++    errFileStoreBusy: '文件存储在旧标签页中打开；请关闭该标签页后重新加载',
++    errNothingToExport: '没有可导出的页面',
++    errPdfPassword: '该 PDF 受密码保护',
++    errPdfUnreadable: '无法读取该 PDF',
++    errImageUnreadable: '此浏览器无法读取该图片',
++    errImageEncode: '无法编码该图片',
++    errPrinterHttp: '打印机返回 HTTP {status}',
++    errPrintJobFailed: '打印任务失败',
++    errPrinterLost: '与打印机的连接已断开',
++    errIppShort: 'IPP 响应不完整',
++    scanSavedToast: '扫描件已保存到文件库',
++    scanLost: '扫描中断：{err}',
++    scanSrcButton: '打印机按键',
++    scanSrcEscl: '电脑（AirScan）',
++    scanSrcWeb: '网页',
++    wifiReading: '尚未读取到 Wi-Fi 信号强度',
++    ariaPage: '页面',
++    scanImgAlt: '扫描页面',
+   },
+ } as const;
+ 
+@@ -766,6 +1253,16 @@ export const i18n = $state<{ lang: Lang }>({
+   lang: detectInitialLang(),
+ });
+ 
++// BCP 47 tag for <html lang="...">
++export function docLang(lang: Lang = i18n.lang): string {
++  return lang === 'zh' ? 'zh-CN' : lang;
++}
++
++// Date/time locale: vi and en keep their existing locales; zh uses zh-CN.
++export function locale(lang: Lang = i18n.lang): string {
++  return lang === 'en' ? 'en-US' : lang === 'zh' ? 'zh-CN' : 'vi-VN';
++}
++
+ export function setLang(lang: Lang) {
+   i18n.lang = lang;
+   try {
+@@ -774,7 +1271,7 @@ export function setLang(lang: Lang) {
+     /* ignore */
+   }
+   if (typeof document !== 'undefined') {
+-    document.documentElement.lang = lang;
++    document.documentElement.lang = docLang(lang);
+   }
+ }
+ 
+@@ -791,3 +1288,114 @@ export function t(key: I18nKey, vars?: Record<string, string | number>): string
+   }
+   return s;
+ }
++
++// Firmware/API messages (status pills, toasts, Wi-Fi / IP / OTA results) are sent in
++// Vietnamese or English. vi/en display them exactly as received; zh maps the known
++// messages to Simplified Chinese and falls back to the original text otherwise.
++const ZH_SERVER_MESSAGES: Record<string, string> = {
++  // Device / printer status
++  'Đang tự kết nối lại máy in Canon.': '正在自动重新连接 Canon 打印机。',
++  'Rút và cắm lại cáp USB giữa ESP và máy in.': '请重新插拔 ESP 与打印机之间的 USB 线。',
++  'Hết giấy. Nạp thêm giấy rồi bấm nút giấy trên Canon.': '缺纸。请装入纸张，然后按打印机上的续纸键。',
++  'Máy in bị treo. Hãy tắt rồi bật lại máy Canon để tiếp tục.': '打印机卡住了。请关闭打印机电源再重新打开以继续。',
++  'Scanning': '正在扫描',
++  'Out of paper': '缺纸',
++  'Paper jam': '卡纸',
++  'Cover open': '机盖已打开',
++  'Ink low': '墨粉不足',
++  'Ink cartridge empty or missing': '墨盒已空或未安装',
++  'Ready': '就绪',
++  'Printer not connected': '打印机未连接',
++  'Printer is busy': '打印机忙碌',
++  'Dev mode: jobs are not printed': '开发模式：任务不会打印',
++  'Missing last-document': '缺少 last-document',
++  'Job does not accept documents': '该任务不接受文档',
++  'Too many jobs waiting for documents': '等待数据的任务过多',
++  'A queued document may use at most 2 MiB': '排队文档大小不能超过 2 MiB',
++  'Queue memory is full. Try again when an earlier job finishes': '队列内存已满，请等待前一个任务完成后重试',
++  'No USB printer connected': '未连接 USB 打印机',
++  'No memory': '内存不足',
++  'Memory': '内存不足',
++  // IPP status text
++  'bad request': '请求无效',
++  'not found': '未找到',
++  'document format not supported': '不支持该文档格式',
++  'the printer is not accepting jobs': '打印机当前不接受任务',
++  'the printer is busy': '打印机忙碌',
++  'the printer reported an error': '打印机报告错误',
++  // Shared API replies
++  'Chỉ hỗ trợ GET/POST.': '仅支持 GET/POST。',
++  'Chỉ hỗ trợ GET.': '仅支持 GET。',
++  'Chỉ hỗ trợ POST.': '仅支持 POST。',
++  'Dữ liệu không hợp lệ.': '数据无效。',
++  'Dữ liệu quá dài hoặc trống.': '数据过长或为空。',
++  'Máy đang bận.': '设备正忙。',
++  'Không lưu được cấu hình.': '无法保存配置。',
++  // Printer name
++  'Thiếu trường tên máy in.': '缺少打印机名称字段。',
++  'Tên máy in tối đa 48 ký tự (byte).': '打印机名称最多 48 个字符（字节）。',
++  'Tên máy in không được chứa ký tự điều khiển.': '打印机名称不能包含控制字符。',
++  'Không lưu được tên máy in vào bộ nhớ NVS.': '无法将打印机名称保存到 NVS 存储。',
++  'Đã lưu tên máy in và cập nhật trên mạng LAN.': '已保存打印机名称并更新到局域网。',
++  'Đã khôi phục tên máy in mặc định.': '已恢复默认打印机名称。',
++  // Reboot
++  'Đang cập nhật OTA, vui lòng đợi hoàn tất.': '正在更新 OTA，请等待完成。',
++  'Không thể khởi tạo tác vụ khởi động lại.': '无法启动重启任务。',
++  'Đang khởi động lại mạch ESP32-S3…': '正在重启 ESP32-S3…',
++  // Wi-Fi setup
++  'Chỉ quét Wi-Fi khi ESP có kết nối hoặc đang mở thiết lập và máy đang rảnh.': '仅在 ESP 已联网或处于配网模式且设备空闲时才能扫描 Wi-Fi。',
++  'Không đủ RAM để quét Wi-Fi.': '内存不足，无法扫描 Wi-Fi。',
++  'Chưa quét được Wi-Fi. Chờ một lát rồi quét lại, hoặc nhập tên mạng.': '未能扫描到 Wi-Fi。请稍后重试，或手动输入网络名称。',
++  'Giữ BOOT 5 giây trên mạch rồi bấm lại.': '请按住主板 BOOT 键 5 秒后再次点击。',
++  'Đã xóa Wi-Fi/IP. ESP sẽ khởi động lại khi rảnh; giữ nguyên firmware HP.': '已清除 Wi-Fi/IP 设置。ESP 将在空闲时重启；HP 固件保持不变。',
++  'Đang kết nối, vui lòng chờ tối đa 30 giây…': '正在连接，请最多等待 30 秒…',
++  'Tên Wi-Fi/mật khẩu/IP không hợp lệ. Mật khẩu 8–63 ký tự hoặc để trống cho mạng mở.': 'Wi-Fi 名称/密码/IP 无效。密码需为 8–63 个字符，开放网络请留空。',
++  'Máy đang bận hoặc mất kết nối. Chờ máy rảnh rồi thử lại.': '设备正忙或已断开连接。请等待空闲后重试。',
++  // IP settings
++  'Đang in. Hãy lưu cài đặt sau khi in xong.': '正在打印。请在打印完成后再保存设置。',
++  'Hãy chọn IP động hoặc IP tĩnh.': '请选择动态 IP 或静态 IP。',
++  'ESP chưa có cấu hình IP hợp lệ từ Wi-Fi. Kết nối lại rồi thử lưu IP tĩnh.': 'ESP 尚未从 Wi-Fi 获取有效 IP 配置。请重新连接后再尝试保存静态 IP。',
++  'Không tạo được lịch khởi động lại.': '无法创建重启计划。',
++  'Đã lưu địa chỉ đang dùng làm IP tĩnh. ESP sẽ khởi động lại sau vài giây.': '已将当前地址保存为静态 IP。ESP 将在几秒后重启。',
++  'Đã lưu DHCP. Sau khi khởi động lại, xem IP trên router hoặc kết nối USB để biết địa chỉ mới.': '已保存 DHCP。重启后请查看路由器上的 IP 或通过 USB 连接获取新地址。',
++  // OTA
++  'Bấm kiểm tra hoặc để máy tự kiểm tra bản mới từ GitHub.': '点击“检查新版本”或等待设备自动从 GitHub 检查新版本。',
++  'Đang tự động kiểm tra bản mới trên GitHub…': '正在自动检查 GitHub 上的新版本…',
++  'Đang kiểm tra version.json trên GitHub…': '正在检查 GitHub 上的 version.json…',
++  'Đang kiểm tra version.json và tải firmware từ GitHub…': '正在检查 version.json 并从 GitHub 下载固件…',
++  'Đã phát hiện phiên bản mới trên GitHub! Bạn có thể bấm Tải & cài đặt ngay.': '已在 GitHub 发现新版本！您可以点击“立即安装新版本”。',
++  'Bạn đang dùng phiên bản mới nhất.': '当前已是最新版本。',
++  'Thiết bị đang chạy phiên bản mới nhất trên GitHub.': '设备正在运行 GitHub 上的最新版本。',
++  'Có bản mới trên GitHub nhưng máy đang bận; sẽ thử lại khi rảnh.': 'GitHub 上有新版本，但设备正忙；将在空闲时重试。',
++  'Bản cập nhật vượt quá dung lượng phân vùng OTA.': '更新包超出 OTA 分区容量。',
++  'Không tải được tệp .bin từ GitHub qua HTTPS.': '无法通过 HTTPS 从 GitHub 下载 .bin 文件。',
++  'Đang tải và ghi firmware mới từ GitHub…': '正在从 GitHub 下载并写入新固件…',
++  'Đã xác thực SHA-256 và ghi xong. Đang khởi động lại…': 'SHA-256 校验通过并写入完成，正在重启…',
++  'Cập nhật thất bại hoặc sai mã máy/SHA-256. Thiết bị tiếp tục dùng firmware hiện tại.': '更新失败或机型代码/SHA-256 不匹配。设备将继续使用当前固件。',
++  'Thiếu trạng thái enabled.': '缺少 enabled 状态。',
++  'Không lưu được cài đặt tự động OTA.': '无法保存自动 OTA 设置。',
++  'Đã bật tự động kiểm tra và cập nhật OTA từ GitHub.': '已开启从 GitHub 自动检查和更新 OTA。',
++  'Đã tắt tự động cập nhật OTA (chỉ cập nhật khi bấm tay).': '已关闭自动 OTA 更新（仅手动更新）。',
++  'Chọn check, install hoặc auto.': '请选择 check、install 或 auto。',
++  'Cần Wi-Fi có Internet và máy in đang rảnh.': '需要 Wi-Fi 已联网且打印机空闲。',
++  'Đang xử lý một yêu cầu cập nhật hoặc thiếu RAM.': '正在处理更新请求或内存不足。',
++};
++
++// Messages with dynamic parts: matched by prefix, replaced as a whole.
++const ZH_SERVER_PREFIXES: [string, string][] = [
++  ['Không đọc được version.json trên GitHub.', '无法读取 GitHub 上的 version.json。请检查网络连接，或确认已将固件目录推送到 Git。'],
++  ['Máy in bị treo.', '打印机卡住了。请关闭打印机电源再重新打开以继续。'],
++  ['Hết giấy.', '缺纸。请装入纸张，然后按打印机上的续纸键。'],
++  ['Đang tự kết nối lại máy in', '正在自动重新连接打印机…'],
++  ['Rút và cắm lại cáp USB', '请重新插拔 ESP 与打印机之间的 USB 线。'],
++];
++
++export function localizeServerMessage(msg: string): string {
++  if (i18n.lang !== 'zh' || !msg) return msg;
++  const exact = ZH_SERVER_MESSAGES[msg];
++  if (exact) return exact;
++  for (const [prefix, zh] of ZH_SERVER_PREFIXES) {
++    if (msg.startsWith(prefix)) return zh;
++  }
++  return msg;
++}
+diff --git a/web/src/lib/layout.ts b/web/src/lib/layout.ts
+index 71d2473..3770db3 100644
+--- a/web/src/lib/layout.ts
++++ b/web/src/lib/layout.ts
+@@ -44,6 +44,8 @@ export interface PaperSpec {
+   wIn: number;
+   hIn: number;
+   note?: string;
++  zhName?: string;
++  zhNote?: string;
+ }
+ 
+ const mmPaper = (
+@@ -53,6 +55,8 @@ const mmPaper = (
+   hMm: number,
+   group: PaperGroup = 'standard',
+   note?: string,
++  zhName?: string,
++  zhNote?: string,
+ ): PaperSpec => ({
+   name,
+   pwg,
+@@ -63,6 +67,8 @@ const mmPaper = (
+   wIn: wMm / 25.4,
+   hIn: hMm / 25.4,
+   note,
++  zhName,
++  zhNote,
+ });
+ 
+ const inPaper = (
+@@ -73,6 +79,8 @@ const inPaper = (
+   mm: string,
+   group: PaperGroup = 'standard',
+   note?: string,
++  zhName?: string,
++  zhNote?: string,
+ ): PaperSpec => ({
+   name,
+   pwg,
+@@ -83,6 +91,8 @@ const inPaper = (
+   wIn,
+   hIn,
+   note,
++  zhName,
++  zhNote,
+ });
+ 
+ export const PAPERS: Record<PaperId, PaperSpec> = {
+@@ -95,6 +105,8 @@ export const PAPERS: Record<PaperId, PaperSpec> = {
+     148,
+     'standard',
+     'A6: nạp cạnh ngắn 105 mm vào trước. LBP2900 dùng kích thước tùy chỉnh, cần thử kéo giấy thực tế.',
++    undefined,
++    'A6：将 105 mm 短边朝前装入。LBP2900 使用自定义尺寸，需实测走纸。',
+   ),
+   b5: mmPaper(
+     'B5 (JIS)',
+@@ -103,6 +115,8 @@ export const PAPERS: Record<PaperId, PaperSpec> = {
+     257,
+     'standard',
+     'JIS B5 (182 × 257 mm): chỉnh thanh dẫn khay giấy khít cạnh trước khi in.',
++    undefined,
++    'JIS B5（182 × 257 mm）：打印前将纸盒导纸板调至贴紧纸边。',
+   ),
+   letter: inPaper('Letter', 'na_letter_8.5x11in', 8.5, 11, '216 × 279 mm'),
+   legal: inPaper(
+@@ -113,9 +127,20 @@ export const PAPERS: Record<PaperId, PaperSpec> = {
+     '216 × 356 mm',
+     'standard',
+     'Khổ dài Legal (356 mm): mở phần đỡ giấy kéo dài phía khay nạp nếu cần.',
++    undefined,
++    'Legal 加长纸（356 mm）：必要时拉出纸盒的延长托纸板。',
+   ),
+   executive: inPaper('Executive', 'na_executive_7.25x10.5in', 7.25, 10.5, '184 × 267 mm'),
+-  prc16k: mmPaper('16K', 'prc_16k_146x215mm', 146, 215, 'standard', 'Khổ 16K (146 × 215 mm): cần thử kéo giấy thực tế.'),
++  prc16k: mmPaper(
++    '16K',
++    'prc_16k_146x215mm',
++    146,
++    215,
++    'standard',
++    'Khổ 16K (146 × 215 mm): cần thử kéo giấy thực tế.',
++    undefined,
++    '16K（146 × 215 mm）：需实测走纸。',
++  ),
+   env_dl: mmPaper(
+     'Phong bì DL',
+     'iso_dl_110x220mm',
+@@ -123,6 +148,8 @@ export const PAPERS: Record<PaperId, PaperSpec> = {
+     220,
+     'envelope',
+     'Phong bì DL (110 × 220 mm): nạp từng chiếc qua khe nạp tay, bật chế độ sấy phong bì.',
++    'DL 信封',
++    'DL 信封（110 × 220 mm）：逐张从手动进纸槽送入，并开启信封烘干模式。',
+   ),
+   env_c5: mmPaper(
+     'Phong bì C5',
+@@ -131,6 +158,8 @@ export const PAPERS: Record<PaperId, PaperSpec> = {
+     229,
+     'envelope',
+     'Phong bì C5 (162 × 229 mm): nạp qua khe nạp tay và chỉnh thanh dẫn khít.',
++    'C5 信封',
++    'C5 信封（162 × 229 mm）：从手动进纸槽送入并调紧导纸板。',
+   ),
+   env_10: inPaper(
+     'Phong bì #10',
+@@ -140,6 +169,8 @@ export const PAPERS: Record<PaperId, PaperSpec> = {
+     '105 × 241 mm',
+     'envelope',
+     'Phong bì Com #10: nạp qua khe nạp tay, cần thử thực tế trên máy in.',
++    '#10 信封',
++    'Com #10 信封：从手动进纸槽送入，需要在打印机上实测。',
+   ),
+   env_monarch: inPaper(
+     'Monarch',
+@@ -149,6 +180,8 @@ export const PAPERS: Record<PaperId, PaperSpec> = {
+     '98 × 191 mm',
+     'envelope',
+     'Phong bì Monarch (98 × 191 mm): nạp qua khe nạp tay.',
++    undefined,
++    'Monarch 信封（98 × 191 mm）：从手动进纸槽送入。',
+   ),
+   index_3x5: inPaper(
+     'Thẻ 3×5"',
+@@ -158,22 +191,98 @@ export const PAPERS: Record<PaperId, PaperSpec> = {
+     '76 × 127 mm',
+     'envelope',
+     'Thẻ 3×5 inch (76 × 127 mm): nạp cạnh ngắn qua khe nạp tay, cần thử thực tế.',
++    '3×5 英寸卡片',
++    '3×5 英寸卡片（76 × 127 mm）：短边朝前从手动进纸槽送入，需实测。',
++  ),
++  label_100x150: mmPaper(
++    'Tem 100×150',
++    'oe_4x6_4x6in',
++    100,
++    150,
++    'thermal',
++    'Tem vận đơn A6 Shopee / TikTok / GHN / GHTK (TSPL 203 dpi).',
++    '标签 100×150',
++    'A6 面单标签：Shopee / TikTok / GHN / GHTK（TSPL 203 dpi）。',
++  ),
++  label_100x100: mmPaper('Tem 100×100', 'om_100x100_100x100mm', 100, 100, 'thermal', undefined, '标签 100×100'),
++  label_75x100: mmPaper('Tem 75×100', 'om_75x100_75x100mm', 75, 100, 'thermal', undefined, '标签 75×100'),
++  label_80x80: mmPaper('Tem 80×80', 'om_80x80_80x80mm', 80, 80, 'thermal', undefined, '标签 80×80'),
++  label_50x30: mmPaper('Tem 50×30', 'om_50x30_50x30mm', 50, 30, 'thermal', undefined, '标签 50×30'),
++  label_62x100: mmPaper(
++    'Cuộn 62×100',
++    'om_62x100_62x100mm',
++    62,
++    100,
++    'thermal',
++    'Cuộn liên tục Brother QL DK-22205 62 mm (cắt 100 mm, 300 dpi).',
++    '卷纸 62×100',
++    'Brother QL DK-22205 62 mm 连续卷纸（裁切长度 100 mm，300 dpi）。',
++  ),
++  label_62x150: mmPaper(
++    'Cuộn 62×150',
++    'om_62x150_62x150mm',
++    62,
++    150,
++    'thermal',
++    'Cuộn liên tục Brother QL DK-22205 62 mm (cắt 150 mm, 300 dpi).',
++    '卷纸 62×150',
++    'Brother QL DK-22205 62 mm 连续卷纸（裁切长度 150 mm，300 dpi）。',
++  ),
++  label_62x29: mmPaper(
++    'Tem 62×29',
++    'om_62x29_62x29mm',
++    62,
++    29,
++    'thermal',
++    'Tem địa chỉ Brother QL 62 × 29 mm.',
++    '标签 62×29',
++    'Brother QL 地址标签 62 × 29 mm。',
++  ),
++  label_38x90: mmPaper(
++    'Tem 38×90',
++    'om_38x90_38x90mm',
++    38,
++    90,
++    'thermal',
++    'Tem địa chỉ lớn Brother QL 38 × 90 mm.',
++    '标签 38×90',
++    'Brother QL 大号地址标签 38 × 90 mm。',
+   ),
+-  label_100x150: mmPaper('Tem 100×150', 'oe_4x6_4x6in', 100, 150, 'thermal', 'Tem vận đơn A6 Shopee / TikTok / GHN / GHTK (TSPL 203 dpi).'),
+-  label_100x100: mmPaper('Tem 100×100', 'om_100x100_100x100mm', 100, 100, 'thermal'),
+-  label_75x100: mmPaper('Tem 75×100', 'om_75x100_75x100mm', 75, 100, 'thermal'),
+-  label_80x80: mmPaper('Tem 80×80', 'om_80x80_80x80mm', 80, 80, 'thermal'),
+-  label_50x30: mmPaper('Tem 50×30', 'om_50x30_50x30mm', 50, 30, 'thermal'),
+-  label_62x100: mmPaper('Cuộn 62×100', 'om_62x100_62x100mm', 62, 100, 'thermal', 'Cuộn liên tục Brother QL DK-22205 62 mm (cắt 100 mm, 300 dpi).'),
+-  label_62x150: mmPaper('Cuộn 62×150', 'om_62x150_62x150mm', 62, 150, 'thermal', 'Cuộn liên tục Brother QL DK-22205 62 mm (cắt 150 mm, 300 dpi).'),
+-  label_62x29: mmPaper('Tem 62×29', 'om_62x29_62x29mm', 62, 29, 'thermal', 'Tem địa chỉ Brother QL 62 × 29 mm.'),
+-  label_38x90: mmPaper('Tem 38×90', 'om_38x90_38x90mm', 38, 90, 'thermal', 'Tem địa chỉ lớn Brother QL 38 × 90 mm.'),
+-  roll_80x200: mmPaper('Hóa đơn 80mm', 'om_80x200_80x200mm', 72, 200, 'thermal', 'Khổ giấy nhiệt K80 (576 chấm @ 203 dpi), tự cắt bỏ phần trắng thừa.'),
+-  roll_80x100: mmPaper('Hóa đơn 80 ngắn', 'om_80x100_80x100mm', 72, 100, 'thermal'),
+-  roll_58x200: mmPaper('Hóa đơn 58mm', 'om_58x200_58x200mm', 48, 200, 'thermal', 'Khổ giấy nhiệt K58 (384 chấm @ 203 dpi), tự cắt bỏ phần trắng thừa.'),
+-  roll_58x100: mmPaper('Hóa đơn 58 ngắn', 'om_58x100_58x100mm', 48, 100, 'thermal'),
++  roll_80x200: mmPaper(
++    'Hóa đơn 80mm',
++    'om_80x200_80x200mm',
++    72,
++    200,
++    'thermal',
++    'Khổ giấy nhiệt K80 (576 chấm @ 203 dpi), tự cắt bỏ phần trắng thừa.',
++    '小票纸 80mm',
++    'K80 热敏纸（203 dpi 下 576 点），自动裁掉多余空白。',
++  ),
++  roll_80x100: mmPaper('Hóa đơn 80 ngắn', 'om_80x100_80x100mm', 72, 100, 'thermal', undefined, '小票纸 80 短'),
++  roll_58x200: mmPaper(
++    'Hóa đơn 58mm',
++    'om_58x200_58x200mm',
++    48,
++    200,
++    'thermal',
++    'Khổ giấy nhiệt K58 (384 chấm @ 203 dpi), tự cắt bỏ phần trắng thừa.',
++    '小票纸 58mm',
++    'K58 热敏纸（203 dpi 下 384 点），自动裁掉多余空白。',
++  ),
++  roll_58x100: mmPaper('Hóa đơn 58 ngắn', 'om_58x100_58x100mm', 48, 100, 'thermal', undefined, '小票纸 58 短'),
+ };
+ 
++// Localized paper name/note: Chinese uses the zh fields when present; vi/en keep the original fields.
++export function paperName(id: PaperId, lang: string): string {
++  const p = PAPERS[id];
++  return lang === 'zh' && p.zhName ? p.zhName : p.name;
++}
++
++export function paperNote(id: PaperId, lang: string): string | undefined {
++  const p = PAPERS[id];
++  return lang === 'zh' && p.zhNote ? p.zhNote : p.note;
++}
++
+ // LBP2900 non-printable margins: left 5 mm, right 4.5 mm, top/bottom 4 mm.
+ export const MARGINS = { left: (5 * 72) / 25.4, right: (4.5 * 72) / 25.4, top: (4 * 72) / 25.4, bottom: (4 * 72) / 25.4 };
+ 
+diff --git a/web/src/lib/print.ts b/web/src/lib/print.ts
+index c010a00..d795edf 100644
+--- a/web/src/lib/print.ts
++++ b/web/src/lib/print.ts
+@@ -3,6 +3,7 @@
+ // device as an IPP Print-Job, which streams them straight to the printer.
+ 
+ import { decodeResponse, printJobRequest, statusOk, statusText, WEB_PRINT_PATH } from './ipp';
++import { localizeServerMessage, t } from './i18n.svelte';
+ import {
+   MM,
+   paperPixels,
+@@ -167,19 +168,19 @@ export function sendJob(
+     xhr.responseType = 'arraybuffer';
+     xhr.upload.onprogress = (e) => e.lengthComputable && upload(e.loaded / e.total);
+     xhr.onload = () => {
+-      if (xhr.status !== 200) return reject(new Error(`the printer answered HTTP ${xhr.status}`));
++      if (xhr.status !== 200) return reject(new Error(t('errPrinterHttp', { status: xhr.status })));
+       try {
+         const r = decodeResponse(xhr.response);
+-        if (!statusOk(r.status)) return reject(new Error(statusText(r)));
++        if (!statusOk(r.status)) return reject(new Error(localizeServerMessage(statusText(r))));
+         const state = Number(r.attrs['job-state']?.[0]);
+         if (state === 7) return reject(new DOMException('canceled', 'AbortError'));
+-        if (state === 8) return reject(new Error('Lệnh in đã thất bại'));
++        if (state === 8) return reject(new Error(t('errPrintJobFailed')));
+         resolve({ jobId: Number(r.attrs['job-id']?.[0] || 0), queued: state === 3 || state === 4 || state === 5 });
+       } catch (e) {
+         reject(e);
+       }
+     };
+-    xhr.onerror = () => reject(new Error('the connection to the printer was lost'));
++    xhr.onerror = () => reject(new Error(t('errPrinterLost')));
+     xhr.onabort = () => reject(new DOMException('canceled', 'AbortError'));
+     signal.addEventListener('abort', () => xhr.abort());
+     xhr.send(new Blob([printJobRequest(name, 'image/urf') as BlobPart, doc]));
+diff --git a/web/src/lib/process.svelte.ts b/web/src/lib/process.svelte.ts
+index 63f55ea..6041b04 100644
+--- a/web/src/lib/process.svelte.ts
++++ b/web/src/lib/process.svelte.ts
+@@ -6,6 +6,7 @@ import { CARD_MM, MM, PAPERS, type PaperId, type Rotation } from './layout';
+ import { buildPdf, type PdfImage, type PdfPage } from './pdfwriter';
+ import { canvasBlob, newCanvas, renderPage, whiteCanvas, type Source } from './source';
+ import { addFile, fileSource, findFile, stamp, type StoredFile } from './files.svelte';
++import { t } from './i18n.svelte';
+ 
+ export interface Crop {
+   x: number; // normalized, in the rotated page
+@@ -203,7 +204,7 @@ export async function exportPdf(
+     pages.push({ w: sheet.w, h: sheet.h, images });
+     progress(++done, items.length);
+   }
+-  if (!pages.length) throw new Error('nothing to export');
++  if (!pages.length) throw new Error(t('errNothingToExport'));
+   const name = `Document ${stamp()}.pdf`;
+   const blob = buildPdf(pages, name.replace(/\.pdf$/, ''));
+   return addFile({ name, blob, source: 'process' });
+diff --git a/web/src/lib/scan.svelte.ts b/web/src/lib/scan.svelte.ts
+index fa0da7e..3995b18 100644
+--- a/web/src/lib/scan.svelte.ts
++++ b/web/src/lib/scan.svelte.ts
+@@ -7,6 +7,7 @@ import * as db from './db';
+ import { device, onState, type ScanState } from './device.svelte';
+ import { addFile, stamp, storedFile, type StoredFile } from './files.svelte';
+ import { toast } from './ui.svelte';
++import { localizeServerMessage, t } from './i18n.svelte';
+ 
+ export type ScanPaper = 'a4' | 'letter' | 'card';
+ 
+@@ -112,13 +113,13 @@ async function follow(id: string) {
+     }
+     if (state === 'done' && from) {
+       const { file, fresh } = await save(id, new Blob(parts, { type: 'image/jpeg' }));
+-      if (fresh) toast('Scan saved to Files', 'ok');
++      if (fresh) toast(t('scanSavedToast'), 'ok');
+       settle(id, file);
+     } else {
+       settle(id, null);
+     }
+   } catch (e) {
+-    scanUi.error = `Lost the scan: ${(e as Error).message}`;
++    scanUi.error = t('scanLost', { err: localizeServerMessage((e as Error).message) });
+     settle(id, null);
+   } finally {
+     if (following === id) following = '';
+@@ -163,15 +164,15 @@ export async function startStream(paper: ScanPaper, dpi: number): Promise<Stored
+     if (!r.ok) throw new Error((await r.text()) || `HTTP ${r.status}`);
+     const id = `stream-${Date.now().toString(36)}`;
+     const rd = r.body!.getReader();
+-    let t = 0;
++    let previewAt = 0;
+     for (;;) {
+       const { done, value } = await rd.read();
+       if (done) break;
+       parts.push(value);
+       got += value.length;
+       scanUi.received = got;
+-      if (Date.now() - t > 1500) {
+-        t = Date.now();
++      if (Date.now() - previewAt > 1500) {
++        previewAt = Date.now();
+         setPreview(parts, id);
+       }
+     }
+@@ -179,10 +180,10 @@ export async function startStream(paper: ScanPaper, dpi: number): Promise<Stored
+     if (device.scan?.state === 'canceled') return null;
+     const f = await addFile({ name: scanName(), blob: new Blob(parts, { type: 'image/jpeg' }), source: 'scan' });
+     scanUi.lastFile = f;
+-    toast('Scan saved to Files', 'ok');
++    toast(t('scanSavedToast'), 'ok');
+     return f;
+   } catch (e) {
+-    if ((e as Error).name !== 'AbortError') scanUi.error = (e as Error).message;
++    if ((e as Error).name !== 'AbortError') scanUi.error = localizeServerMessage((e as Error).message);
+     return null;
+   } finally {
+     scanUi.streaming = false;
+@@ -199,5 +200,5 @@ export function scanProgress(st: ScanState | null): number {
+ }
+ 
+ export function sourceLabel(s: string): string {
+-  return s === 'button' ? 'the button on the printer' : s === 'escl' ? 'a computer (AirScan)' : 'the web page';
++  return s === 'button' ? t('scanSrcButton') : s === 'escl' ? t('scanSrcEscl') : t('scanSrcWeb');
+ }
+diff --git a/web/src/lib/source.ts b/web/src/lib/source.ts
+index 318fe0c..a15eae1 100644
+--- a/web/src/lib/source.ts
++++ b/web/src/lib/source.ts
+@@ -4,6 +4,7 @@
+ 
+ import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+ import { contentMatrix, PAPERS, type Rotation } from './layout';
++import { t } from './i18n.svelte';
+ 
+ type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
+ let lib: Promise<PdfJs> | null = null;
+@@ -53,7 +54,7 @@ async function openPdf(blob: Blob): Promise<Source> {
+     doc = await task.promise;
+   } catch (e) {
+     const name = (e as { name?: string }).name;
+-    throw new Error(name === 'PasswordException' ? 'the PDF is password protected' : 'not a readable PDF');
++    throw new Error(name === 'PasswordException' ? t('errPdfPassword') : t('errPdfUnreadable'));
+   }
+   const pages: PageSize[] = [];
+   for (let i = 1; i <= doc.numPages; i++) {
+@@ -91,7 +92,7 @@ async function openImage(blob: Blob, dpi: number | null): Promise<Source> {
+   try {
+     bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+   } catch {
+-    throw new Error('this browser cannot read that image');
++    throw new Error(t('errImageUnreadable'));
+   }
+   const nominal = Math.max(bmp.width, bmp.height) / PAPERS.a4.hIn; // fills A4
+   const ptPerPx = 72 / (dpi || nominal);
+@@ -176,6 +177,6 @@ export async function renderThumb(src: Source, page: number, max: number, rot: R
+ 
+ export function canvasBlob(c: HTMLCanvasElement, type = 'image/jpeg', quality = 0.85): Promise<Blob> {
+   return new Promise((resolve, reject) =>
+-    c.toBlob((b) => (b ? resolve(b) : reject(new Error('cannot encode the image'))), type, quality),
++    c.toBlob((b) => (b ? resolve(b) : reject(new Error(t('errImageEncode')))), type, quality),
+   );
+ }
+diff --git a/web/src/lib/test-sheet.ts b/web/src/lib/test-sheet.ts
+index 87d1ac6..dc8b4bd 100644
+--- a/web/src/lib/test-sheet.ts
++++ b/web/src/lib/test-sheet.ts
+@@ -1,7 +1,8 @@
+ // Generates a crisp 1-page diagnostic & calibration sheet directly in the
+ // browser and encodes it as URF so users can trigger a test print wirelessly.
+ 
+-import { paperPixels, PAPERS, type PaperId } from './layout';
++import { paperName, paperPixels, PAPERS, type PaperId } from './layout';
++import { i18n, locale } from './i18n.svelte';
+ import { UrfLineEncoder, urfFileHeader, urfPageHeader } from './urf';
+ 
+ export async function renderTestSheet(opts: {
+@@ -18,6 +19,37 @@ export async function renderTestSheet(opts: {
+   canvas.width = W;
+   canvas.height = H;
+   const ctx = canvas.getContext('2d', { willReadFrequently: true, alpha: false })!;
++  // vi/en keep the original Vietnamese test sheet text; zh renders a Chinese sheet.
++  const zh = i18n.lang === 'zh';
++  const sans = zh ? 'system-ui, "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif' : 'system-ui, sans-serif';
++  const sansBold = zh ? 'system-ui, "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif' : 'system-ui, sans-serif';
++  const T = zh
++    ? {
++        title: 'AIRPRINT ESP · 测试页',
++        printer: '打印设备',
++        model: '机型 / 驱动',
++        paper: '纸张与分辨率',
++        mono: '黑白',
++        time: '打印时间',
++        server: '服务器地址',
++        density: '墨粉浓度与半色调测试条（0% → 100%）',
++        typography: '文字清晰度与中文字符测试',
++        sample: '简体中文清晰显示：永东国际汉字 · 0123456789 · AirPrint ESP',
++        lines: '细线与对齐检查',
++      }
++    : {
++        title: 'AIRPRINT ESP · TRANG KIỂM TRA',
++        printer: 'Thiết bị in',
++        model: 'Dòng máy / Driver',
++        paper: 'Khổ giấy & Độ phân giải',
++        mono: 'Đen trắng',
++        time: 'Thời gian in',
++        server: 'Địa chỉ máy chủ',
++        density: 'Thang kiểm tra mật độ mực & nửa tông (0% → 100%)',
++        typography: 'Kiểm tra độ nét chữ & dấu tiếng Việt',
++        sample: 'Tiếng Việt rõ nét: Ă Â Đ Ê Ô Ơ Ư · á à ả ã ạ · 0123456789 · AirPrint ESP',
++        lines: 'Kiểm tra đường kẻ mảnh & canh lề',
++      };
+ 
+   ctx.fillStyle = '#ffffff';
+   ctx.fillRect(0, 0, W, H);
+@@ -56,21 +88,21 @@ export async function renderTestSheet(opts: {
+   ctx.fillStyle = '#111111';
+   ctx.fillRect(bx, y, bw, Math.round(130 * s));
+   ctx.fillStyle = '#ffffff';
+-  ctx.font = `700 ${Math.round(52 * s)}px system-ui, -apple-system, sans-serif`;
+-  ctx.fillText('AIRPRINT ESP · TRANG KIỂM TRA', bx + Math.round(34 * s), y + Math.round(82 * s));
++  ctx.font = `700 ${Math.round(52 * s)}px ${sansBold}`;
++  ctx.fillText(T.title, bx + Math.round(34 * s), y + Math.round(82 * s));
+   y += Math.round(175 * s);
+ 
+   // Printer metadata table
+   ctx.fillStyle = '#111111';
+   const rows: [string, string][] = [
+-    ['Thiết bị in', opts.printerName || 'AirPrint ESP'],
+-    ['Dòng máy / Driver', opts.model || 'Canon LBP2900 (CAPT)'],
+-    ['Khổ giấy & Độ phân giải', `${PAPERS[paper].name} (${PAPERS[paper].mm}) · ${dpi} DPI · Đen trắng`],
+-    ['Thời gian in', new Date().toLocaleString('vi-VN')],
+-    ['Địa chỉ máy chủ', location.origin],
++    [T.printer, opts.printerName || 'AirPrint ESP'],
++    [T.model, opts.model || 'Canon LBP2900 (CAPT)'],
++    [T.paper, `${paperName(paper, i18n.lang)} (${PAPERS[paper].mm}) · ${dpi} DPI · ${T.mono}`],
++    [T.time, new Date().toLocaleString(zh ? locale() : 'vi-VN')],
++    [T.server, location.origin],
+   ];
+   for (const [k, v] of rows) {
+-    ctx.font = `700 ${Math.round(30 * s)}px system-ui, sans-serif`;
++    ctx.font = `700 ${Math.round(30 * s)}px ${sans}`;
+     ctx.fillText(k, bx, y);
+     ctx.font = `400 ${Math.round(30 * s)}px ui-monospace, Consolas, monospace`;
+     ctx.fillText(v, bx + Math.round(520 * s), y);
+@@ -88,8 +120,8 @@ export async function renderTestSheet(opts: {
+ 
+   // 8-step monochrome density ramp
+   ctx.fillStyle = '#111111';
+-  ctx.font = `700 ${Math.round(30 * s)}px system-ui, sans-serif`;
+-  ctx.fillText('Thang kiểm tra mật độ mực & nửa tông (0% → 100%)', bx, y);
++  ctx.font = `700 ${Math.round(30 * s)}px ${sans}`;
++  ctx.fillText(T.density, bx, y);
+   y += Math.round(28 * s);
+ 
+   const steps = 8;
+@@ -110,14 +142,14 @@ export async function renderTestSheet(opts: {
+ 
+   // Typography & Vietnamese sharpness check
+   ctx.fillStyle = '#111111';
+-  ctx.font = `700 ${Math.round(30 * s)}px system-ui, sans-serif`;
+-  ctx.fillText('Kiểm tra độ nét chữ & dấu tiếng Việt', bx, y);
++  ctx.font = `700 ${Math.round(30 * s)}px ${sans}`;
++  ctx.fillText(T.typography, bx, y);
+   y += Math.round(54 * s);
+ 
+-  const sample = 'Tiếng Việt rõ nét: Ă Â Đ Ê Ô Ơ Ư · á à ả ã ạ · 0123456789 · AirPrint ESP';
++  const sample = T.sample;
+   for (const pt of [18, 14, 11, 9, 7]) {
+     const px = Math.round((pt / 72) * dpi);
+-    ctx.font = `400 ${px}px system-ui, sans-serif`;
++    ctx.font = `400 ${px}px ${sans}`;
+     ctx.fillText(`${pt}pt — ${sample}`, bx, y);
+     y += Math.round(px * 1.65);
+   }
+@@ -125,8 +157,8 @@ export async function renderTestSheet(opts: {
+   y += Math.round(48 * s);
+   // Fine horizontal & vertical line sharpness pattern
+   ctx.fillStyle = '#111111';
+-  ctx.font = `700 ${Math.round(28 * s)}px system-ui, sans-serif`;
+-  ctx.fillText('Kiểm tra đường kẻ mảnh & canh lề', bx, y);
++  ctx.font = `700 ${Math.round(28 * s)}px ${sans}`;
++  ctx.fillText(T.lines, bx, y);
+   y += Math.round(32 * s);
+   const boxH = Math.round(200 * s);
+   ctx.strokeStyle = '#111111';
+diff --git a/web/src/views/FilesView.svelte b/web/src/views/FilesView.svelte
+index 1ad8ad2..5f7f3ea 100644
+--- a/web/src/views/FilesView.svelte
++++ b/web/src/views/FilesView.svelte
+@@ -26,7 +26,7 @@
+   import { addFilesToWork, exportPdf, pageItems } from '../lib/process.svelte';
+   import { device } from '../lib/device.svelte';
+   import { go, openPrint, openViewer, toast } from '../lib/ui.svelte';
+-  import { i18n, t } from '../lib/i18n.svelte';
++  import { i18n, locale, localizeServerMessage, t } from '../lib/i18n.svelte';
+ 
+   const hasScanner = $derived(Boolean(device.scan?.scanner));
+   const filterTabs = $derived.by(() => {
+@@ -75,7 +75,7 @@
+     const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+     if (d.toDateString() === today.toDateString()) return t('today');
+     if (d.toDateString() === yesterday.toDateString()) return t('yesterday');
+-    return d.toLocaleDateString(i18n.lang === 'en' ? 'en-US' : 'vi-VN', {
++    return d.toLocaleDateString(locale(), {
+       weekday: 'short',
+       day: 'numeric',
+       month: 'short',
+@@ -137,14 +137,14 @@
+     const arr = Array.from(list);
+     for (const file of arr) {
+       if (!isSupported(file.type, file.name)) {
+-        toast(`${file.name}: chỉ hỗ trợ tệp PDF và ảnh`, 'error');
++        toast(`${file.name}: ${t('fileUnsupported')}`, 'error');
+         continue;
+       }
+       uploading++;
+       try {
+         await addFile({ name: file.name, blob: file, source: 'upload' });
+       } catch (e) {
+-        toast(`${file.name}: ${(e as Error).message}`, 'error');
++        toast(`${file.name}: ${localizeServerMessage((e as Error).message)}`, 'error');
+       } finally {
+         uploading--;
+       }
+@@ -180,7 +180,7 @@
+ 
+   // the day is in the group's heading
+   function when(ts: number): string {
+-    return new Date(ts).toLocaleTimeString(i18n.lang === 'en' ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit' });
++    return new Date(ts).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+   }
+ 
+   function kind(f: StoredFile): string {
+@@ -195,7 +195,7 @@
+   class="drop"
+   class:dragging
+   role="region"
+-  aria-label="Kho tệp"
++  aria-label={t('filesAria')}
+   ondragover={(e) => {
+     e.preventDefault();
+     dragging = true;
+@@ -252,8 +252,8 @@
+         class:on={selecting && all}
+         class:show={selecting}
+         onclick={() => toggleDay(g.files)}
+-        aria-label="{all && selecting ? 'Bỏ chọn' : 'Chọn'} tất cả mục của {g.label}"
+-        title="Chọn cả ngày"><Check size={14} /></button
++        aria-label={t('dayCheckAria', { act: all && selecting ? t('ariaUnselect') : t('ariaSelect'), label: g.label })}
++        title={t('dayCheckTitle')}><Check size={14} /></button
+       >
+       <h2>{g.label} <span class="muted small">{g.files.length}</span></h2>
+     </div>
+@@ -264,7 +264,7 @@
+           <button
+             class="thumb"
+             onclick={() => (selecting ? toggle(f) : openViewer(f))}
+-            aria-label={selecting ? `${n ? 'Bỏ chọn' : 'Chọn'} ${f.name}` : `Mở ${f.name}`}
++            aria-label={selecting ? `${n ? t('ariaUnselect') : t('ariaSelect')} ${f.name}` : t('ariaOpenFile', { name: f.name })}
+             aria-pressed={selecting ? n > 0 : undefined}
+           >
+             {#if f.thumb}<img src={thumbUrl(f)} alt="" loading="lazy" />{/if}
+@@ -280,7 +280,7 @@
+               <div class="more">
+                 <button
+                   class="icon-btn"
+-                  aria-label="Thêm thao tác"
++                  aria-label={t('moreActions')}
+                   onclick={(e) => {
+                     e.stopPropagation();
+                     menu = menu === f.id ? '' : f.id;
+diff --git a/web/src/views/PrinterView.svelte b/web/src/views/PrinterView.svelte
+index 21c466a..df50ead 100644
+--- a/web/src/views/PrinterView.svelte
++++ b/web/src/views/PrinterView.svelte
+@@ -15,11 +15,11 @@
+   import { device, type Job, type Supply } from '../lib/device.svelte';
+   import { cancelJob, identifyPrinter, statusOk, statusText } from '../lib/ipp';
+   import { addFile, formatSize, isSupported } from '../lib/files.svelte';
+-  import { PAPERS, type PaperId } from '../lib/layout';
++  import { PAPERS, paperName, type PaperId } from '../lib/layout';
+   import { sendJob } from '../lib/print';
+   import { renderTestSheet } from '../lib/test-sheet';
+   import { openPrint, pickFiles, toast } from '../lib/ui.svelte';
+-  import { i18n, t } from '../lib/i18n.svelte';
++  import { i18n, localizeServerMessage, t } from '../lib/i18n.svelte';
+ 
+   const p = $derived(device.printer);
+   const active = $derived(p?.jobs.find((j) => j.id === p.active && (j.state === 'processing' || j.state === 'pending')));
+@@ -53,8 +53,8 @@
+         body: JSON.stringify({ name: value }),
+       });
+       const j = await r.json();
+-      if (!r.ok) throw new Error(j.message || `HTTP ${r.status}`);
+-      toast(j.message || t('renameOk'), 'ok');
++      if (!r.ok) throw new Error(localizeServerMessage(j.message || `HTTP ${r.status}`));
++      toast(localizeServerMessage(j.message || t('renameOk')), 'ok');
+       editingName = false;
+     } catch (e) {
+       toast(t('renameFail', { err: (e as Error).message }), 'error');
+@@ -67,7 +67,7 @@
+     void i18n.lang;
+     if (!device.loaded) return { text: t('stConnecting'), tone: '' };
+     if (!p) return { text: t('stNotReady'), tone: 'err' };
+-    if (p.reasons.some((r) => r.endsWith('-error'))) return { text: p.message, tone: 'err' };
++    if (p.reasons.some((r) => r.endsWith('-error'))) return { text: localizeServerMessage(p.message), tone: 'err' };
+     if (!p.connected) return { text: t('stNoPrinter'), tone: 'warn' };
+     if (p.state === 'processing') return { text: t('stPrinting'), tone: 'busy' };
+     if (device.scan?.state === 'scanning') return { text: t('stScanning'), tone: 'busy' };
+@@ -81,8 +81,15 @@
+ 
+   const supportedPapers = $derived.by(() => {
+     const ids = Object.keys(PAPERS) as PaperId[];
+-    if (!p?.papers?.length) return ids.slice(0, 4).map((id) => PAPERS[id]);
+-    return ids.filter((id) => p.papers!.includes(PAPERS[id].pwg)).map((id) => PAPERS[id]);
++    const pick = (id: PaperId) => ({
++      id,
++      name: paperName(id, i18n.lang),
++      mm: PAPERS[id].mm,
++      pwg: PAPERS[id].pwg,
++      group: PAPERS[id].group,
++    });
++    if (!p?.papers?.length) return ids.slice(0, 4).map(pick);
++    return ids.filter((id) => p.papers!.includes(PAPERS[id].pwg)).map(pick);
+   });
+ 
+   const sessionPages = $derived(
+@@ -116,7 +123,16 @@
+   }
+ 
+   const LED_GUIDE = $derived(
+-    i18n.lang === 'en'
++    i18n.lang === 'zh'
++      ? [
++          { color: '#fbbf24', anim: '', title: '黄灯常亮', desc: '等待中 — OTG 接口尚未连接受支持的 USB 打印机。' },
++          { color: '#34d399', anim: '', title: '绿灯常亮', desc: '已识别打印机，可接收打印任务。' },
++          { color: '#34d399', anim: 'blink', title: '绿灯闪烁', desc: '正在打印文档、RAW 9100 数据或测试页（250 ms/次）。' },
++          { color: '#38bdf8', anim: 'fast', title: '蓝灯闪 5 次', desc: '响应网页上的“闪烁 LED”按钮以识别主板。' },
++          { color: '#f87171', anim: 'fast', title: '红灯快闪', desc: '按 BOOT 键打印测试页时出现临时错误。' },
++          { color: '#ef4444', anim: 'fault', title: '红灯闪 5 次 → 停 2 秒', desc: 'USB/CAPT 故障需要恢复：重启打印机或重新插拔 USB 线。' },
++        ]
++      : i18n.lang === 'en'
+       ? [
+           { color: '#fbbf24', anim: '', title: 'Solid Yellow', desc: 'Waiting — no supported USB printer attached to OTG port.' },
+           { color: '#34d399', anim: '', title: 'Solid Green', desc: 'Printer detected and ready to accept print jobs.' },
+@@ -136,7 +152,16 @@
+   );
+ 
+   const BTN_GUIDE = $derived(
+-    i18n.lang === 'en'
++    i18n.lang === 'zh'
++      ? [
++          { key: '短按 1 次', desc: '立即打印测试页（带扫描功能的机型会快速扫描）。' },
++          { key: '双击 2 次', desc: '所有机型打印测试页（未连接打印机时执行空跑测试）。' },
++          { key: '按住 2 秒', desc: '取消当前打印或扫描任务。' },
++          { key: '按住 5 秒', desc: '开启 AirPrint-ESP-XXXX 配网热点并允许清除 Wi-Fi（有效期 2 分钟）。' },
++          { key: '按住 10 秒', desc: '恢复动态 IP（DHCP）并重启（保留已保存的 Wi-Fi）。' },
++          { key: '按住 BOOT + RST', desc: '通过 COM 口刷写固件时进入手动下载模式。' },
++        ]
++      : i18n.lang === 'en'
+       ? [
+           { key: '1× Short Press', desc: 'Print a test page (or quick scan on scanner-equipped models).' },
+           { key: '2× Double Press', desc: 'Print a test page on any model (or dry-run when unplugged).' },
+@@ -273,7 +298,7 @@
+       const r = await sendJob(doc, 'AirPrint ESP Test Page', () => {}, ctrl.signal);
+       toast(r.queued ? t('testQueued', { id: r.jobId }) : t('testSent'), 'ok');
+     } catch (e) {
+-      toast(t('testFail', { err: (e as Error).message }), 'error');
++      toast(t('testFail', { err: localizeServerMessage((e as Error).message) }), 'error');
+     } finally {
+       testing = false;
+     }
+@@ -295,8 +320,8 @@
+     try {
+       const r = await fetch('/api/reboot', { method: 'POST' });
+       const j = await r.json().catch(() => ({}));
+-      if (!r.ok) throw new Error(j.message || `HTTP ${r.status}`);
+-      toast(j.message || t('rebootOk'), 'ok');
++      if (!r.ok) throw new Error(localizeServerMessage(j.message || `HTTP ${r.status}`));
++      toast(localizeServerMessage(j.message || t('rebootOk')), 'ok');
+       setTimeout(() => location.reload(), 7000);
+     } catch (e) {
+       rebooting = false;
+@@ -307,10 +332,10 @@
+   async function cancel(id: number) {
+     try {
+       const r = await cancelJob(id);
+-      if (!statusOk(r.status)) throw new Error(statusText(r));
++      if (!statusOk(r.status)) throw new Error(localizeServerMessage(statusText(r)));
+       toast(t('cancelSent'));
+     } catch (e) {
+-      toast(t('cancelFail', { err: (e as Error).message }), 'error');
++      toast(t('cancelFail', { err: localizeServerMessage((e as Error).message) }), 'error');
+     }
+   }
+ </script>
+@@ -347,7 +372,7 @@
+         </button>
+       </div>
+       <p class="muted small">
+-        {p?.model || t('waitingUsb')}{p?.connected && p.message && p.message !== status.text ? ` · ${p.message}` : ''}
++        {p?.model || t('waitingUsb')}{p?.connected && p.message && p.message !== status.text && localizeServerMessage(p.message) !== status.text ? ` · ${localizeServerMessage(p.message)}` : ''}
+       </p>
+     {/if}
+   </div>
+diff --git a/web/src/views/ScannerView.svelte b/web/src/views/ScannerView.svelte
+index fe3109b..23e7735 100644
+--- a/web/src/views/ScannerView.svelte
++++ b/web/src/views/ScannerView.svelte
+@@ -19,7 +19,7 @@
+   } from '../lib/scan.svelte';
+   import { go, openPrint, openViewer, toast } from '../lib/ui.svelte';
+   import { defaultPaper } from '../lib/layout';
+-  import { i18n, t } from '../lib/i18n.svelte';
++  import { i18n, localizeServerMessage, t } from '../lib/i18n.svelte';
+ 
+   const saved = (() => {
+     try {
+@@ -55,7 +55,7 @@
+       if (!st.lines) return `${t('scanWarming')}${who}`;
+       return `${t('scanPct', { pct: Math.round(progress * 100), size: formatSize(scanUi.received || st.bytes) })}${who}`;
+     }
+-    if (st.state === 'failed') return t('scanFailed', { err: st.error || '' });
++    if (st.state === 'failed') return t('scanFailed', { err: localizeServerMessage(st.error || '') });
+     if (st.state === 'canceled') return t('scanCanceled');
+     if (st.state === 'done') return t('scanDone', { w: st.width, h: st.height, dpi: st.dpi, sec: Math.round(st.elapsed) });
+     return '';
+@@ -72,7 +72,7 @@
+         await startKept(paper, dpi);
+       }
+     } catch (e) {
+-      toast((e as Error).message, 'error');
++      toast(localizeServerMessage((e as Error).message), 'error');
+     } finally {
+       starting = false;
+     }
+@@ -127,7 +127,7 @@
+   <section class="card preview-card">
+     <div class="paper" style:aspect-ratio={aspect} style:width={`min(100%, 520px, calc(70vh * ${aspect}))`}>
+       {#if scanUi.preview && (scanning || st?.state === 'done' || scanUi.lastFile)}
+-        <img src={scanUi.preview} alt="Scanned page" />
++        <img src={scanUi.preview} alt={t('scanImgAlt')} />
+       {:else}
+         <div class="placeholder muted">
+           <ScanLine size={36} strokeWidth={1.4} />
+diff --git a/web/src/views/SystemView.svelte b/web/src/views/SystemView.svelte
+index dffc750..3ee75f9 100644
+--- a/web/src/views/SystemView.svelte
++++ b/web/src/views/SystemView.svelte
+@@ -8,7 +8,7 @@
+   import Download from '@lucide/svelte/icons/download';
+   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+   import Trash2 from '@lucide/svelte/icons/trash-2';
+-  import { i18n, t } from '../lib/i18n.svelte';
++  import { locale, localizeServerMessage, t } from '../lib/i18n.svelte';
+   import { toast } from '../lib/ui.svelte';
+ 
+   export type SystemTab = 'setup' | 'network' | 'update' | 'diagnostics';
+@@ -80,7 +80,7 @@
+       if (!r.ok) throw new Error(j.message || `HTTP ${r.status}`);
+       networks = Array.isArray(j.networks) ? j.networks : [];
+     } catch (e) {
+-      wifiMsg = (e as Error).message;
++      wifiMsg = localizeServerMessage((e as Error).message);
+       toast(wifiMsg, 'error');
+     } finally {
+       scanningWifi = false;
+@@ -101,11 +101,11 @@
+       });
+       const j = await r.json();
+       if (!r.ok) throw new Error(j.message || `HTTP ${r.status}`);
+-      wifiMsg = j.message || 'Connecting…';
++      wifiMsg = localizeServerMessage(j.message || t('sysWifiConnecting'));
+       password = '';
+       toast(wifiMsg, 'ok');
+     } catch (e) {
+-      wifiMsg = (e as Error).message;
++      wifiMsg = localizeServerMessage((e as Error).message);
+       toast(wifiMsg, 'error');
+     } finally {
+       savingWifi = false;
+@@ -118,10 +118,11 @@
+       const r = await fetch('/api/setup/handover', { method: 'POST' });
+       const j = await r.json();
+       if (!r.ok) throw new Error(j.message || `HTTP ${r.status}`);
+-      toast(j.message || 'OK', 'ok');
+-      wifiMsg = j.message || '';
++      const msg = localizeServerMessage(j.message || t('sysOk'));
++      toast(msg, 'ok');
++      wifiMsg = j.message ? msg : '';
+     } catch (e) {
+-      toast((e as Error).message, 'error');
++      toast(localizeServerMessage((e as Error).message), 'error');
+     }
+   }
+ 
+@@ -151,10 +152,10 @@
+       });
+       const j = await r.json();
+       if (!r.ok) throw new Error(j.message || `HTTP ${r.status}`);
+-      netMsg = j.message || 'Saved';
++      netMsg = localizeServerMessage(j.message || t('sysSaved'));
+       toast(netMsg, 'ok');
+     } catch (e) {
+-      netMsg = (e as Error).message;
++      netMsg = localizeServerMessage((e as Error).message);
+       toast(netMsg, 'error');
+     } finally {
+       savingNet = false;
+@@ -181,10 +182,10 @@
+       });
+       const j = await r.json();
+       if (!r.ok) throw new Error(j.message || `HTTP ${r.status}`);
+-      toast(j.message || 'OK', 'ok');
++      toast(localizeServerMessage(j.message || t('sysOk')), 'ok');
+       await loadOta();
+     } catch (e) {
+-      toast((e as Error).message, 'error');
++      toast(localizeServerMessage((e as Error).message), 'error');
+     } finally {
+       otaWorking = false;
+     }
+@@ -198,7 +199,7 @@
+       if (!r.ok) throw new Error(`HTTP ${r.status}`);
+       logText = await r.text();
+       logStatus = t('sysLogsUpdated', {
+-        time: new Date().toLocaleTimeString(i18n.lang === 'en' ? 'en-US' : 'vi-VN'),
++        time: new Date().toLocaleTimeString(locale()),
+       });
+     } catch (e) {
+       logStatus = t('sysLogsErr', { err: (e as Error).message });
+@@ -270,7 +271,7 @@
+           >
+             <option value="">{t('sysWifiPickPlaceholder')}</option>
+             {#each networks as n (n.ssid)}
+-              <option value={n.ssid}>{n.ssid} ({n.rssi} dBm · ch {n.channel})</option>
++              <option value={n.ssid}>{n.ssid} ({n.rssi} dBm · {t('sysWifiChannel', { n: n.channel })})</option>
+             {/each}
+           </select>
+         </label>
+@@ -321,8 +322,8 @@
+       {#if netData}
+         <div class="kv-grid">
+           <div class="kv"><span class="muted small">{t('sysNetCurIp')}</span><b class="mono">{netData.current || '—'}</b></div>
+-          <div class="kv"><span class="muted small">Subnet Mask</span><b class="mono">{netData.mask || '—'}</b></div>
+-          <div class="kv"><span class="muted small">Gateway</span><b class="mono">{netData.gateway || '—'}</b></div>
++          <div class="kv"><span class="muted small">{t('sysNetMask')}</span><b class="mono">{netData.mask || '—'}</b></div>
++          <div class="kv"><span class="muted small">{t('sysNetGateway')}</span><b class="mono">{netData.gateway || '—'}</b></div>
+           <div class="kv"><span class="muted small">DNS</span><b class="mono">{netData.dns || '—'}</b></div>
+         </div>
+       {/if}
+@@ -381,7 +382,7 @@
+         {/if}
+ 
+         {#if ota.message}
+-          <p class="status-box small">{ota.message}</p>
++          <p class="status-box small">{localizeServerMessage(ota.message)}</p>
+         {/if}
+         {#if ota.notes}
+           <p class="muted small">{ota.notes}</p>
