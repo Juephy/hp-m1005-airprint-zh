@@ -1,0 +1,10 @@
+{
+  "profile": "hp",
+  "model": "p1006",
+  "name": "HP LaserJet P1102 / P1006 ESP 32",
+  "version": "23/12/2026",
+  "file": "firmware.bin",
+  "size": 2222272,
+  "sha256": "10996e42ed122a45cfff2cff0746de8f51721378b5bc5e3aa4dbe972a4ae3322",
+  "notes": "简体中文 Web UI 固件（在 23/12/2026 基础上新增 zh 语言支持）"
+}
